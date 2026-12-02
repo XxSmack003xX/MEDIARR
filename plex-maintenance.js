@@ -59,6 +59,11 @@ const PREFS = [
   { id: 'logDebug', rec: false, group: 'Logging', why: 'Debug logs write to disk constantly. Only needed when troubleshooting.' }
 ];
 
+/* Plex activities that are library scanning or the media work a scan sets off. Never database work. */
+const SCAN_RE = /library\.(update|refresh)|scan|refresh|media\.generate|analy[sz]|thumbnail|preview|marker|loudness|credits|intro|chapter|sonic|voice/i;
+const NOT_SCAN_RE = /optimi[sz]|database|backup|bundle|trash|clean/i;
+const isScanWork = a => { const s = (a.type || '') + ' ' + (a.title || ''); return SCAN_RE.test(s) && !NOT_SCAN_RE.test(s); };
+
 const ACTIONS = {
   optimize: { title: 'Optimize database', req: ['PUT', '/library/optimize?async=1'], watch: /optimi[sz]|database/i, notify: true },
   bundles: { title: 'Clean bundles', req: ['PUT', '/library/clean/bundles?async=1'], watch: /bundle|clean/i },
@@ -206,6 +211,33 @@ function resolveDb (p) {
   }
   return null;
 }
+/* folder browser for picking Plex's data folder: folder names only, never file contents */
+function rootsOf () {
+  if (process.platform === 'win32') { const out = []; for (const l of 'CDEFGHIJKLMNOPQRSTUVWXYZ') { try { if (fs.statSync(l + ':\\').isDirectory()) out.push(l + ':\\'); } catch (_) {} } return out; }
+  return ['/'];
+}
+function browse (dir) {
+  const roots = rootsOf();
+  let p = String(dir || '').trim().replace(/^~(?=$|[\\/])/, os.homedir());
+  if (!p) return { path: '', parent: null, dirs: roots.map(r => ({ name: r, path: r, plex: !!resolveDb(r) })), roots };
+  p = path.resolve(p);
+  let st; try { st = fs.statSync(p); } catch (_) { const e = new Error('That folder doesn’t exist (here, where MEDIARR runs)'); e.status = 404; throw e; }
+  if (!st.isDirectory()) p = path.dirname(p);
+  let list;
+  try { list = fs.readdirSync(p, { withFileTypes: true }); } catch (e) { const er = new Error(e.code === 'EACCES' || e.code === 'EPERM' ? 'MEDIARR isn’t allowed to open that folder' : 'Couldn’t open that folder'); er.status = 403; throw er; }
+  const dirs = [];
+  for (const e of list) {
+    let isDir = e.isDirectory();
+    if (!isDir && e.isSymbolicLink()) { try { isDir = fs.statSync(path.join(p, e.name)).isDirectory(); } catch (_) {} }
+    if (!isDir) continue;
+    const full = path.join(p, e.name);
+    dirs.push({ name: e.name, path: full, hidden: e.name.startsWith('.') || e.name.startsWith('$'), plex: e.name === 'Plex Media Server' || /plex/i.test(e.name) ? !!resolveDb(full) : false });
+  }
+  dirs.sort((a, b) => (b.plex - a.plex) || (a.hidden - b.hidden) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  const parent = path.dirname(p) === p ? null : path.dirname(p);
+  const here = resolveDb(p);
+  return { path: p, parent, dirs: dirs.slice(0, 2000), more: dirs.length > 2000, roots, plex: here ? { db: here.db, root: here.root } : null };
+}
 function machineIdOf (root) {
   try { const x = fs.readFileSync(path.join(root, 'Preferences.xml'), 'utf8'); const m = x.match(/\bProcessedMachineIdentifier="([^"]+)"/) || x.match(/\bMachineIdentifier="([^"]+)"/); return m ? m[1] : ''; } catch (_) { return ''; }
 }
@@ -285,7 +317,7 @@ function createPlexCare (d) {
 
   /* ---------- actions ---------- */
   async function activities () {
-    try { const mc = await plex('/activities'); return (mc.Activity || []).map(a => ({ uuid: a.uuid, type: a.type || '', title: a.title || '', subtitle: a.subtitle || '', progress: a.progress != null ? Number(a.progress) : null })); } catch (_) { return []; }
+    try { const mc = await plex('/activities'); return (mc.Activity || []).map(a => ({ uuid: a.uuid, type: a.type || '', title: a.title || '', subtitle: a.subtitle || '', cancellable: !!a.cancellable, scan: isScanWork(a), progress: a.progress != null ? Number(a.progress) : null })); } catch (_) { return []; }
   }
   async function watching () { try { const mc = await plex('/status/sessions'); return Number(mc.size || (mc.Metadata || []).length || 0); } catch (_) { return 0; } }
   async function waitForPlex (re, maxMs) {
@@ -333,6 +365,31 @@ function createPlexCare (d) {
       addHistory({ action: name, title: A.title, ok: true, note, took, who: who || '' });
       if (A.notify || (opts && opts.auto)) d.notify('jobs', '🧹 Plex: ' + A.title.toLowerCase() + (opts && opts.auto ? ' (automatic)' : ''), note || 'Done in ' + took + ' s', 'good');
     });
+  }
+
+  /* ---------- stop scanning ---------- */
+  async function scanning () {
+    try { const mc = await plex('/library/sections'); return (mc.Directory || []).filter(s => s.refreshing === true || s.refreshing === 1 || s.refreshing === '1').map(s => s.title); } catch (_) { return []; }
+  }
+  async function stopScans (who) {
+    const secs = (await plex('/library/sections')).Directory || [];
+    const wasScanning = secs.filter(s => s.refreshing === true || s.refreshing === 1 || s.refreshing === '1').map(s => s.title);
+    await plex('/library/sections/all/refresh', 'DELETE').catch(() => {});
+    for (const s of secs) await plex('/library/sections/' + encodeURIComponent(s.key) + '/refresh', 'DELETE').catch(() => {});
+    const stopped = [], kept = [];
+    for (const a of await activities()) {
+      if (!a.scan) continue;
+      if (!a.cancellable) { kept.push(a.title); continue; }
+      try { await plex('/activities/' + encodeURIComponent(a.uuid), 'DELETE'); stopped.push(a.title); } catch (_) { kept.push(a.title); }
+    }
+    const parts = [];
+    parts.push(wasScanning.length ? 'Stopped scanning ' + wasScanning.join(', ') : 'No library was scanning');
+    if (stopped.length) parts.push('cancelled ' + [...new Set(stopped)].join(', '));
+    if (kept.length) parts.push('Plex wouldn’t cancel ' + [...new Set(kept)].join(', '));
+    const note = parts.join('; ');
+    addHistory({ action: 'stopscans', title: 'Stopped all scans', ok: true, note, who: who || '' });
+    cache.at = 0;
+    return { ok: true, note, libraries: wasScanning, cancelled: stopped, notCancelled: kept };
   }
 
   /* ---------- settings in Plex ---------- */
@@ -408,6 +465,7 @@ function createPlexCare (d) {
     Object.assign(out, cache.data);
     out.activities = out.info.error ? [] : await activities();
     out.watching = out.info.error ? 0 : await watching();
+    out.scanning = out.info.error ? [] : await scanning();
     if (out.db.found && out.info.machineId) { const mid = machineIdOf(out.db.root); out.db.sameServer = mid ? mid === out.info.machineId : null; }
     return out;
   }
@@ -420,6 +478,13 @@ function createPlexCare (d) {
     const fail = (e) => d.sendJSON(res, e.status || 400, { message: e.message });
     try {
       if (p === '/api/admin/plexcare' && req.method === 'GET') return d.sendJSON(res, 200, await status());
+      if (p === '/api/admin/plexcare/browse' && req.method === 'GET') {
+        let want = u.searchParams.get('path') || '';
+        if (!want && process.platform !== 'win32') want = '/';
+        const r = browse(want);
+        r.shortcuts = [...new Set(candidates().map(c => { const x = resolveDb(c); return x ? x.root : ''; }).filter(Boolean))];
+        return d.sendJSON(res, 200, r);
+      }
       if (req.method !== 'POST') return false;
       const b = await body();
       if (p === '/api/admin/plexcare/measure') {
@@ -448,6 +513,10 @@ function createPlexCare (d) {
         if (!plexCfg().token) return d.sendJSON(res, 400, { message: 'Plex isn’t set up in MEDIARR' });
         runAction(String(b.action || ''), me.username);
         return d.sendJSON(res, 202, { ok: true });
+      }
+      if (p === '/api/admin/plexcare/stopscans') {
+        if (!plexCfg().token) return d.sendJSON(res, 400, { message: 'Plex isn’t set up in MEDIARR' });
+        return d.sendJSON(res, 200, await stopScans(me.username));
       }
       if (p === '/api/admin/plexcare/butler') {
         const name = String(b.task || '');
@@ -483,4 +552,4 @@ function createPlexCare (d) {
   return { handle, status, verdictOf };
 }
 
-module.exports = { createPlexCare, resolveDb, verdictOf, PREFS, runWorker };
+module.exports = { createPlexCare, resolveDb, verdictOf, PREFS, runWorker, browse };

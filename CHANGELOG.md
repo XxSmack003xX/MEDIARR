@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.22.0
+
+### Plex maintenance
+
+- **Browse for Plex's data folder.** **Browse…** (next to the folder field, and **Change…** under the database path) opens a folder picker: type a path or click through folders, go up, or jump to a Plex folder MEDIARR found. Folders that hold Plex's database are marked **Plex data**, and **Use this folder** is only offered where the database is. Choosing it saves the folder and measures the database straight away. In Docker it browses inside MEDIARR's container, so mounted folders show up under their container path. It lists folder names only, never files, and only for admins.
+- **Stop all scans.** Stops every library scan Plex is running and cancels the work scans set off (thumbnails, analysis, intro detection and the like), and reports what stopped and anything Plex wouldn't cancel. Database work such as an optimize is never cancelled. While Plex scans, a banner shows which libraries are scanning and what Plex is working on, with **Stop all scans** right there; it's also a card under **Cleanups and scans**, and it's in History. API: `POST /api/admin/plexcare/stopscans`; folders: `GET /api/admin/plexcare/browse?path=`.
+
 ## 2.21.0
 
 ### Plex maintenance
