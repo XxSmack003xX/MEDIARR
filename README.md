@@ -2,6 +2,11 @@
 
 # MEDIARR
 
+## MEDIARR 2.22
+
+- **Browse for Plex's data folder** in Plex maintenance, instead of typing the path. See [Plex maintenance](#plex-maintenance).
+- **Stop all scans**: one button stops every library scan on the Plex server, and the thumbnail and analysis work they set off.
+
 ## MEDIARR 2.21
 
 MEDIARR 2.21 adds **Plex maintenance**. See [Plex maintenance](#plex-maintenance).
@@ -225,7 +230,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.21.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.22.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -244,7 +249,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.21.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.22.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -1804,12 +1809,19 @@ volumes:
   - /path/to/plex/config:/plex:ro     # :ro is enough to measure; clearing the photo cache needs it writable
 ```
 
+**Browse…** opens a folder picker, so you don't have to type the path: click through folders (or type a path and press Enter), and the folder that holds Plex's database is marked **Plex data**. **Use this folder** saves it and measures the database right away. In Docker the picker shows MEDIARR's container, so look under the path you mounted (e.g. `/plex`). It shows folder names only, and only to admins.
+
 Without the folder, everything else on the page still works through Plex's API, including Optimize, just without the measurements.
+
+### Stop all scans
+
+When Plex is scanning, a banner shows which libraries are being scanned and what Plex is working on, with **Stop all scans**. It's also under **Cleanups and scans**. It stops every library scan and cancels the work scans set off (video preview thumbnails, analysis, intro and credits detection), then says what it stopped and anything Plex wouldn't let go of. Database work such as an optimize keeps running. Nothing is lost: Plex picks it all up again at the next scan.
 
 ### Cleanups
 
 | Cleanup | What it does |
 | --- | --- |
+| Stop all scans | Stops every library scan and the work it set off (see above). |
 | Clean bundles | Removes artwork and metadata left by deleted media. |
 | Empty trash | Removes items whose files are gone, in every library. Make sure all drives and shares are online first. |
 | Clean old cache files | Plex removes cache files it no longer needs. |

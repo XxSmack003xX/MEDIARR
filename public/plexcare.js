@@ -27,11 +27,14 @@ const I={
   chev:sv('<path d="M9 6l6 6-6 6"/>',14),
   warn:sv('<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>',16),
   folder:sv('<path d="M3 6h6l2 2h10v11H3z"/>',16),
+  up:sv('<path d="M12 19V5M5 12l7-7 7 7"/>',16),
+  stop:sv('<rect x="6" y="6" width="12" height="12" rx="2"/>',18),
   eye:sv('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',14)
 };
 const CSS=`
-.pc-back{--a:var(--gold,var(--bs-warning,#e8b04a));--p:var(--panel,var(--bs-tertiary-bg,#171b25));--p2:var(--panel2,var(--bs-secondary-bg,#1d2230));--bg:var(--bg2,var(--bs-body-bg,#12151d));--l:var(--line,var(--bs-border-color,#2a3142));--t:var(--txt,var(--bs-body-color,#e8eaf0));--m:var(--muted,var(--bs-secondary-color,#8f97a8));--g:#35c98a;--w:#f0a73a;--b:#f0625d;--bl:#5fa8ff;
-  position:fixed;inset:0;z-index:9400;display:flex;justify-content:center;align-items:flex-start;padding:4vh 16px 24px;overflow-y:auto;background:rgba(6,6,10,.62);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);font-size:14px;line-height:1.45;color:var(--t);animation:pcFade .18s ease;text-align:left}
+.pc-back,.pc-pick{--a:var(--gold,var(--bs-warning,#e8b04a));--p:var(--panel,var(--bs-tertiary-bg,#171b25));--p2:var(--panel2,var(--bs-secondary-bg,#1d2230));--bg:var(--bg2,var(--bs-body-bg,#12151d));--l:var(--line,var(--bs-border-color,#2a3142));--t:var(--txt,var(--bs-body-color,#e8eaf0));--m:var(--muted,var(--bs-secondary-color,#8f97a8));--g:#35c98a;--w:#f0a73a;--b:#f0625d;--bl:#5fa8ff;
+}
+.pc-back{position:fixed;inset:0;z-index:9400;display:flex;justify-content:center;align-items:flex-start;padding:4vh 16px 24px;overflow-y:auto;background:rgba(6,6,10,.62);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);font-size:14px;line-height:1.45;color:var(--t);animation:pcFade .18s ease;text-align:left}
 .pc-back *{box-sizing:border-box}
 @keyframes pcFade{from{opacity:0}}@keyframes pcRise{from{opacity:0;transform:translateY(14px)}}@keyframes pcSpin{to{transform:rotate(360deg)}}@keyframes pcSlide{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
 .pc{width:100%;max-width:1080px;background:var(--bg);border:1px solid var(--l);border-radius:20px;box-shadow:0 30px 80px -20px rgba(0,0,0,.6);animation:pcRise .24s cubic-bezier(.2,.8,.3,1);overflow:hidden}
@@ -91,7 +94,22 @@ details.pc-det>summary small{color:var(--m);font-weight:600;margin-left:auto;fon
 .pc-det .in{padding:0 16px 16px}
 details.pc-sub{margin-top:6px}details.pc-sub>summary{cursor:pointer;color:var(--m);font-size:13px;font-weight:700;list-style:none}details.pc-sub>summary::-webkit-details-marker{display:none}
 .pc-opt{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--l)}.pc-opt:first-child{border-top:0}.pc-opt .tx{flex:1}.pc-opt b{display:block;color:var(--t);font-size:13.5px}.pc-opt small{color:var(--m);font-size:12.5px}
+.pc-pick{position:fixed;inset:0;z-index:9450;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(6,6,10,.55);animation:pcFade .15s ease;font-size:14px;line-height:1.45;color:var(--t);text-align:left}.pc-pick *{box-sizing:border-box}
+.pc-pick .box{width:100%;max-width:640px;max-height:min(720px,90vh);display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--l);border-radius:18px;box-shadow:0 30px 80px -20px rgba(0,0,0,.7);overflow:hidden;animation:pcRise .2s ease}
+.pc-pick .top{padding:14px 16px;border-bottom:1px solid var(--l);display:grid;gap:10px}
+.pc-pick .top h5{margin:0;font-size:16px;font-weight:800;color:var(--t);display:flex;align-items:center;gap:8px}.pc-pick .top h5 button{margin-left:auto}
+.pc-pick .chips{display:flex;gap:6px;flex-wrap:wrap}.pc-pick .chips button{border:1px solid var(--l);background:var(--p2);color:var(--t);font:inherit;font-size:12px;font-weight:700;border-radius:99px;padding:4px 10px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-pick .chips button.plex{border-color:color-mix(in srgb,var(--g) 50%,var(--l));color:var(--g)}.pc-pick .chips button:hover{border-color:var(--a)}
+.pc-pick .list{flex:1;overflow-y:auto;padding:6px 8px;min-height:180px}
+.pc-pick .it{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;background:transparent;color:var(--t);font:inherit;font-size:13.5px;text-align:left;border-radius:9px;cursor:pointer}
+.pc-pick .it:hover,.pc-pick .it:focus-visible{background:var(--p2);outline:none}.pc-pick .it svg{color:var(--a);flex:none}.pc-pick .it.hid{opacity:.6}
+.pc-pick .it span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pc-pick .it .pc-chip{flex:none}
+.pc-pick .msg{padding:20px;text-align:center;color:var(--m);font-size:13px}
+.pc-pick .bot{padding:12px 16px;border-top:1px solid var(--l);display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--p)}
+.pc-pick .bot .s{flex:1;min-width:180px;font-size:12.5px;color:var(--m)}.pc-pick .bot .s b{color:var(--g)}
+.pc-busy .pc-row{justify-content:space-between}
 @media (max-width:760px){
+  .pc-pick{padding:0;align-items:stretch}.pc-pick .box{max-width:none;max-height:none;height:100%;border-radius:0;border:0}
   .pc-back{padding:0;align-items:stretch}.pc{border-radius:0;border:0;min-height:100%}
   .pc-head{padding:14px}.pc-body{padding:14px 12px 28px;gap:12px}.pc-card{padding:14px 12px}
   .pc-db{grid-template-columns:1fr;gap:12px}.pc-ring{width:150px;height:150px}.pc-verdict,.pc-lead{text-align:center}
@@ -110,6 +128,7 @@ async function api(url,body){
   return j;
 }
 const ACTS=[
+  ['stopscans','stop','Stop all scans','Stops every library scan Plex is running now, and the work scans set off (thumbnails, analysis, intro detection). Nothing is lost: it all continues at the next scan.'],
   ['bundles','box','Clean bundles','Removes artwork and metadata left behind by media you’ve deleted. Frees space and shrinks what Plex has to look through.'],
   ['trash','trash','Empty trash','Removes items whose files are gone from every library. Make sure all drives and shares are online first, or their items are removed too.'],
   ['cache','broom','Clean old cache files','Plex removes old transcoder and other cache files it no longer needs.'],
@@ -125,8 +144,8 @@ function open(){
   const host=[...document.querySelectorAll('.modal.show')].pop()||document.body;
   host.appendChild(back);
   const V={el:back,body:back.querySelector('.pc-body'),sub:back.querySelector('.sub'),data:null,timer:0,sure:'',open:{}};
-  const key=e=>{if(e.key==='Escape'&&back.isConnected){e.stopPropagation();e.preventDefault();close();}};
-  const close=()=>{clearTimeout(V.timer);back.remove();window.removeEventListener('keydown',key,true);cur=null;};
+  const key=e=>{if(e.key==='Escape'&&back.isConnected){e.stopPropagation();e.preventDefault();if(V.picker)V.picker();else close();}};
+  const close=()=>{clearTimeout(V.timer);if(V.picker)V.picker();back.remove();window.removeEventListener('keydown',key,true);cur=null;};
   window.addEventListener('keydown',key,true);
   back.addEventListener('click',e=>{if(e.target===back)close();});
   back.querySelector('.pc-x').onclick=close;
@@ -151,7 +170,7 @@ function dbCard(d){
   if(db.found&&db.sameServer===false)h+='<div class="pc-note bad" style="margin-bottom:12px">'+I.warn+'<div><b>This database belongs to a different Plex server</b> than the one MEDIARR is connected to. Check the data folder below.</div></div>';
   if(!db.found){
     h+='<div class="pc-db">'+ring(null)+'<div><p class="pc-verdict">Fragmentation can’t be measured yet</p><p class="pc-lead">To measure it, MEDIARR reads Plex’s database file (read-only, it never changes it). It couldn’t find Plex’s data folder'+(db.error?': '+esc(db.error):'')+'. You can still optimize: Plex does that itself.</p>'
-      +'<div class="pc-row" style="margin-bottom:10px"><input class="pc-in" data-path style="flex:1;min-width:220px" placeholder="Plex’s data folder, e.g. /plex or …/Plex Media Server" value="'+esc(d.settings.dataPath||'')+'"><button class="pc-btn" data-act="setpath">'+I.folder+'Use this folder</button></div>'
+      +'<div class="pc-row" style="margin-bottom:10px"><input class="pc-in" data-path style="flex:1;min-width:220px" placeholder="Plex’s data folder, e.g. /plex or …/Plex Media Server" value="'+esc(d.settings.dataPath||'')+'"><button class="pc-btn" data-act="browse">'+I.folder+'Browse…</button><button class="pc-btn pri" data-act="setpath">Use this folder</button></div>'
       +'<details class="pc-sub"><summary>'+I.chev+' Where is it?</summary><div class="pc-lead" style="margin-top:8px"><b>Docker:</b> mount Plex’s config folder into MEDIARR, e.g. <code>-v /path/to/plex/config:/plex:ro</code>, and MEDIARR finds it by itself (<code>:ro</code> is enough to measure; clearing the photo cache needs it writable).<br><b>Linux:</b> <code>/var/lib/plexmediaserver/Library/Application Support/Plex Media Server</code><br><b>Windows:</b> <code>%LOCALAPPDATA%\\Plex Media Server</code><br><b>macOS:</b> <code>~/Library/Application Support/Plex Media Server</code></div></details>'
       +'<div class="pc-row" style="margin-top:12px">'+optBtn(d)+'</div></div></div>';
     return h+'</div>';
@@ -179,7 +198,7 @@ function dbCard(d){
     h+='<details class="pc-sub" style="margin-top:12px"'+(cur&&cur.open.tables?' open':'')+' data-keep="tables"><summary>'+I.chev+' Biggest tables</summary><table class="pc-tbl" style="margin-top:6px"><tr><th>Table</th><th class="r">Size</th><th class="r">Out of order</th></tr>'
       +dp.biggest.filter(t=>t.bytes>=8192).slice(0,10).map(t=>'<tr><td>'+esc(t.name)+(t.table!==t.name?' <span style="color:var(--m)">(index of '+esc(t.table)+')</span>':'')+'</td><td class="r">'+fmtB(t.bytes)+'</td><td class="r">'+pct(t.frag)+'<span class="bar"><i style="width:'+Math.round(t.frag*100)+'%"></i></span></td></tr>').join('')+'</table></details>';
   }
-  h+='<div class="pc-row" style="margin-top:10px"><span class="s">'+I.folder+' <code>'+esc(db.path)+'</code>'+(db.how==='found'?' (found automatically)':'')+'</span></div>';
+  h+='<div class="pc-row" style="margin-top:10px"><span class="s" style="flex:1;min-width:0">'+I.folder+' <code>'+esc(db.path)+'</code>'+(db.how==='found'?' (found automatically)':'')+'</span><button class="pc-btn sm" data-act="browse">Change…</button></div>';
   return h+'</div>';
 }
 function optBtn(d){
@@ -226,7 +245,7 @@ function settingsCard(d){
     +'<div class="pc-opt"><div class="tx"><b>Optimize automatically</b><small>At night (3–6 am). '+(d.db.found?'Only when the database is fragmented: otherwise it’s just measured.':'Plex’s data folder isn’t reachable, so it optimizes on schedule.')+'</small></div><select class="pc-sel" data-set="autoOptimize">'+[['off','Off'],['weekly','Weekly'],['monthly','Monthly']].map(([v,l])=>'<option value="'+v+'"'+(s.autoOptimize===v?' selected':'')+'>'+l+'</option>').join('')+'</select></div>'
     +'<div class="pc-opt"><div class="tx"><b>Fragmented means over</b><small>How much of the database must be out of order before it’s optimized.</small></div><select class="pc-sel" data-set="threshold">'+[10,15,20,30].map(v=>'<option value="'+v+'"'+(Number(s.threshold)===v?' selected':'')+'>'+v+'%</option>').join('')+'</select></div>'
     +'<div class="pc-opt"><div class="tx"><b>Only when nobody is watching</b><small>Optimizing can make playback stutter while it runs.</small></div><label class="pc-sw"><input type="checkbox" data-set="onlyIdle"'+(s.onlyIdle?' checked':'')+' aria-label="Only when nobody is watching"><i></i></label></div>'
-    +(d.db.found?'<div class="pc-opt"><div class="tx"><b>Plex’s data folder</b><small><code>'+esc(d.db.root)+'</code></small></div><input class="pc-in" data-path style="width:240px" placeholder="Found automatically" value="'+esc(s.dataPath||'')+'"><button class="pc-btn sm" data-act="setpath">Save</button></div>':'')
+    +(d.db.found?'<div class="pc-opt"><div class="tx"><b>Plex’s data folder</b><small><code>'+esc(d.db.root)+'</code></small></div><input class="pc-in" data-path style="width:240px" placeholder="Found automatically" value="'+esc(s.dataPath||'')+'"><button class="pc-btn sm" data-act="browse">'+I.folder+'Browse…</button><button class="pc-btn sm" data-act="setpath">Save</button></div>':'')
     +'</div></details>';
 }
 function historyCard(d){
@@ -243,18 +262,24 @@ function paint(V){
   if(d.info&&d.info.error){V.body.innerHTML='<div class="pc-note bad">'+I.warn+'<div><b>Plex didn’t answer.</b> '+esc(d.info.error)+'</div></div>';return;}
   V.sub.textContent=[d.info.name,d.info.version&&('Plex '+d.info.version.split('-')[0]),d.info.platform].filter(Boolean).join(' · ');
   let h='';
-  const acts=d.activities||[];
-  if(d.job||acts.length){
+  const acts=d.activities||[],scanWork=acts.filter(a=>a.scan),scanning=d.scanning||[];
+  const stopBtn='<button class="pc-btn sm" data-act="stopscans">'+I.stop+'Stop all scans</button>';
+  if(!d.job&&(scanning.length||scanWork.length)&&!acts.some(a=>!a.scan)){
+    const a=scanWork[0],p=a&&a.progress!=null?a.progress/100:null;
+    h+='<div class="pc-busy" role="status"><div class="pc-row"><div><b><span class="pc-spin"></span>'+(scanning.length?'Plex is scanning '+esc(scanning.join(', ')):esc(a.title))+'</b>'+(scanWork.length?'<div class="s">'+esc(scanWork.map(x=>x.title+(x.subtitle?' — '+x.subtitle:'')+(x.progress!=null?' ('+Math.round(x.progress)+'%)':'')).join(' · '))+'</div>':'')+'</div>'+stopBtn+'</div><div class="pc-bar'+(p==null?' ind':'')+'"><i style="'+(p==null?'':'width:'+Math.max(3,Math.round(p*100))+'%')+'"></i></div></div>';
+  }
+  else if(d.job||acts.length){
     const j=d.job,a=acts[0],p=j&&j.progress!=null?j.progress:(a&&a.progress!=null?a.progress/100:null);
     h+='<div class="pc-busy" role="status"><div><b><span class="pc-spin"></span>'+esc(j?j.title:a.title)+'</b>'+(j&&j.phase?'<div class="s">'+esc(j.phase)+'</div>':(!j&&a.subtitle?'<div class="s">'+esc(a.subtitle)+'</div>':''))+'</div><div class="pc-bar'+(p==null?' ind':'')+'"><i style="'+(p==null?'':'width:'+Math.max(3,Math.round(p*100))+'%')+'"></i></div>'
-      +(acts.length>(j?0:1)?'<div class="s">Plex is also busy with: '+esc(acts.slice(j?0:1).map(x=>x.title+(x.progress!=null?' ('+Math.round(x.progress)+'%)':'')).join(', '))+'</div>':'')+'</div>';
+      +(acts.length>(j?0:1)?'<div class="s">Plex is also busy with: '+esc(acts.slice(j?0:1).map(x=>x.title+(x.progress!=null?' ('+Math.round(x.progress)+'%)':'')).join(', '))+'</div>':'')
+      +(scanning.length||scanWork.length?'<div class="pc-row"><span class="s">'+(scanning.length?'Scanning: '+esc(scanning.join(', ')):'')+'</span>'+stopBtn+'</div>':'')+'</div>';
   }
   if(d.watching)h+='<div class="pc-note">'+I.eye+'<div><b>'+d.watching+(d.watching===1?' person is':' people are')+' watching right now.</b> Optimizing and cleaning can make playback stutter while they run.</div></div>';
   if(V.sure==='optimize')h+='<div class="pc-note">'+I.warn+'<div><b>While Plex optimizes</b> it rewrites its whole database. That takes from a few seconds to several minutes, and Plex may be slow to answer until it’s done. '+(d.butler&&d.butler.some(b=>b.name==='BackupDatabase')?'Plex keeps backups of its database, and you can make one first under Cleanups.':'')+'</div></div>';
   h+=dbCard(d);
-  h+='<div class="pc-card"><h4>'+I.broom+'Cleanups</h4><div class="pc-grid">'+ACTS.map(([k,ic,t,desc])=>{
-    const need=k==='photocache'&&!(d.db.found&&d.db.writable),s=V.sure===k;
-    return '<div class="pc-act"><div class="ti"><span>'+I[ic]+'</span>'+t+'</div><p>'+desc+(need?' <i>'+(d.db.found?'Plex’s data folder is read-only for MEDIARR.':'Needs Plex’s data folder.')+'</i>':'')+'</p>'+lastOf(d,k)+'<button class="pc-btn sm '+(s?'warn':'')+'" data-act="'+k+'"'+(d.job||need?' disabled':'')+'>'+(s?'Sure? Run it':'Run')+'</button></div>';
+  h+='<div class="pc-card"><h4>'+I.broom+'Cleanups and scans</h4><div class="pc-grid">'+ACTS.map(([k,ic,t,desc])=>{
+    const need=k==='photocache'&&!(d.db.found&&d.db.writable),s=V.sure===k,free=k==='stopscans';
+    return '<div class="pc-act"><div class="ti"><span>'+I[ic]+'</span>'+t+'</div><p>'+desc+(need?' <i>'+(d.db.found?'Plex’s data folder is read-only for MEDIARR.':'Needs Plex’s data folder.')+'</i>':'')+'</p>'+lastOf(d,k)+'<button class="pc-btn sm '+(s?'warn':'')+'" data-act="'+k+'"'+((d.job&&!free)||need?' disabled':'')+'>'+(free?I.stop+(scanning.length?'Stop '+scanning.length+' scan'+(scanning.length===1?'':'s'):'Stop all scans'):(s?'Sure? Run it':'Run'))+'</button></div>';
   }).join('')+'</div></div>';
   h+=prefsCard(d)+butlerCard(d)+storageCard(d)+settingsCard(d)+historyCard(d);
   const focus=document.activeElement&&V.body.contains(document.activeElement)&&document.activeElement.matches('input.pc-in')?document.activeElement.getAttribute('data-pref')||'path':'';
@@ -267,6 +292,7 @@ function wire(V){
   const confirmFirst=new Set(['optimize','trash','photocache','recommended']);
   B.querySelectorAll('[data-act]').forEach(b=>b.onclick=async()=>{
     const a=b.dataset.act;
+    if(a==='browse'){const i=V.body.querySelector('[data-path]');picker(V,(i&&i.value)||(V.data.db.found?V.data.db.root:V.data.settings.dataPath)||'');return;}
     if(confirmFirst.has(a)&&V.sure!==a){V.sure=a;paint(V);return;}
     V.sure='';b.disabled=true;
     try{
@@ -274,6 +300,7 @@ function wire(V){
       else if(a==='integrity')await api('/api/admin/plexcare/integrity',{});
       else if(a==='folders')await api('/api/admin/plexcare/folders',{});
       else if(a==='recommended')await api('/api/admin/plexcare/prefs',{recommended:true});
+      else if(a==='stopscans'){const r=await api('/api/admin/plexcare/stopscans',{});toast(V,r.note);}
       else if(a==='setpath'){const i=b.parentNode.querySelector('[data-path]');await api('/api/admin/plexcare/settings',{dataPath:i?i.value:''});}
       else await api('/api/admin/plexcare/action',{action:a});
     }catch(e){alert(e.message);}
@@ -287,6 +314,43 @@ function wire(V){
   B.querySelectorAll('[data-set]').forEach(el=>el.onchange=async()=>{const b={};b[el.dataset.set]=el.type==='checkbox'?el.checked:el.value;try{await api('/api/admin/plexcare/settings',b);}catch(e){alert(e.message);}load(V);});
   B.querySelectorAll('[data-path]').forEach(el=>el.onkeydown=e=>{if(e.key==='Enter'){const b=el.parentNode.querySelector('[data-act="setpath"]');if(b)b.click();}});
   B.querySelectorAll('details[data-keep]').forEach(x=>x.addEventListener('toggle',()=>{V.open[x.dataset.keep]=x.open;}));
+}
+
+function toast(V,msg){
+  const t=document.createElement('div');t.className='pc-note';t.setAttribute('role','status');t.style.cssText='position:sticky;bottom:12px;z-index:2;box-shadow:0 10px 30px -10px rgba(0,0,0,.6);border-color:color-mix(in srgb,var(--g) 50%,var(--l));background:color-mix(in srgb,var(--g) 10%,var(--p))';
+  t.innerHTML=I.check+'<div>'+esc(msg)+'</div>';V.el.querySelector('.pc').appendChild(t);setTimeout(()=>t.remove(),7000);
+}
+/* folder picker for Plex's data folder: browses where MEDIARR runs (inside its container, in Docker) */
+function picker(V,start){
+  const P=document.createElement('div');P.className='pc-pick';P.id='pcPicker';
+  P.innerHTML='<div class="box" role="dialog" aria-modal="true" aria-label="Choose Plex’s data folder"><div class="top"><h5>'+I.folder+'Choose Plex’s data folder<button class="pc-x" type="button" aria-label="Close">'+I.x+'</button></h5><div class="pc-row"><button class="pc-btn sm" data-up title="Up one folder">'+I.up+'</button><input class="pc-in" data-where style="flex:1" aria-label="Folder"></div><div class="chips"></div></div><div class="list"><div class="msg"><span class="pc-spin"></span>Loading…</div></div><div class="bot"><span class="s"></span><button class="pc-btn" data-cancel>Cancel</button><button class="pc-btn pri" data-use disabled>Use this folder</button></div></div>';
+  (V.el.parentNode||document.body).appendChild(P);
+  const where=P.querySelector('[data-where]'),list=P.querySelector('.list'),chips=P.querySelector('.chips'),use=P.querySelector('[data-use]'),info=P.querySelector('.bot .s'),up=P.querySelector('[data-up]');
+  let curP='',found=null,parent=null;
+  const close=()=>{P.remove();V.picker=null;};
+  V.picker=close;
+  P.querySelector('.pc-x').onclick=close;P.querySelector('[data-cancel]').onclick=close;
+  P.addEventListener('click',e=>{if(e.target===P)close();});
+  P.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();close();}});
+  async function go(p){
+    list.innerHTML='<div class="msg"><span class="pc-spin"></span>Loading…</div>';
+    let r;
+    try{r=await api('/api/admin/plexcare/browse?path='+encodeURIComponent(p||''));}
+    catch(e){list.innerHTML='<div class="msg">'+esc(e.message)+'</div>';where.value=p;return;}
+    curP=r.path;parent=r.parent;found=r.plex;where.value=r.path;up.disabled=!parent;
+    if(r.shortcuts&&!chips.childElementCount){chips.innerHTML=r.shortcuts.map(s=>'<button type="button" class="plex" data-go="'+esc(s)+'" title="'+esc(s)+'">✓ '+esc(s)+'</button>').join('')+(r.roots||[]).map(s=>'<button type="button" data-go="'+esc(s)+'">'+esc(s)+'</button>').join('');chips.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));}
+    const dirs=r.dirs||[];
+    list.innerHTML=dirs.length?dirs.map((x,i)=>'<button type="button" class="it'+(x.hidden?' hid':'')+'" data-i="'+i+'">'+I.folder+'<span>'+esc(x.name)+'</span>'+(x.plex?'<em class="pc-chip ok">'+I.check+'Plex data</em>':'')+'</button>').join('')+(r.more?'<div class="msg">Only the first 2,000 folders are shown.</div>':''):'<div class="msg">No folders in here.</div>';
+    list.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>go(dirs[+b.dataset.i].path));
+    use.disabled=!found;
+    info.innerHTML=found?'<b>✓ Plex’s database is here.</b>':'Open the folder called <i>Plex Media Server</i> (or one that contains it).';
+    list.scrollTop=0;
+  }
+  up.onclick=()=>{if(parent)go(parent);};
+  where.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go(where.value);}};
+  use.onclick=async()=>{use.disabled=true;try{await api('/api/admin/plexcare/settings',{dataPath:curP});close();toast(V,'Plex’s data folder set. Measuring the database now.');try{await api('/api/admin/plexcare/measure',{deep:true});}catch(_){}load(V);}catch(e){info.textContent=e.message;use.disabled=false;}};
+  go(start);
+  setTimeout(()=>where.focus(),50);
 }
 
 /* menu entries after Library health (or Resource Monitor), admins only like them */
