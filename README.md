@@ -2,6 +2,14 @@
 
 # MEDIARR
 
+## MEDIARR 2.21
+
+MEDIARR 2.21 adds **Plex maintenance**. See [Plex maintenance](#plex-maintenance).
+
+- **Database health**: how fragmented Plex's database is, how much is empty space, and an **Optimize** button that shows the result before and after.
+- **Cleanups**: bundles, trash, cache, photo cache and backups, one click each.
+- **Performance settings**: the Plex settings that matter for speed, with recommended values, and automatic optimize at night.
+
 ## MEDIARR 2.20
 
 MEDIARR 2.20 adds **Library health**. See [Library health](#library-health).
@@ -217,7 +225,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.20.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.21.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -236,7 +244,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.20.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.21.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -277,6 +285,7 @@ This README is written against the **v2.20.0 source in this repository**. Featur
 - [Calendar, health, and activity](#calendar-health-and-activity)
 - [Resource Monitor](#resource-monitor)
 - [Library health](#library-health)
+- [Plex maintenance](#plex-maintenance)
 - [Favorites and automation](#favorites-and-automation)
 - [RSS auto-add](#rss-auto-add)
 - [Notifications](#notifications)
@@ -1769,6 +1778,64 @@ Click an item to see every step taken. Items that Radarr/Sonarr don't have are m
 
 **Settings:** check every day or week; analyse first (on); blocklist (on); repair new finds automatically (off). Found items and repairs send notifications under **Jobs**. Nothing is deleted from Plex itself: once the new file is imported, Plex picks it up and the old entry goes away with Plex's own trash emptying.
 
+## Plex maintenance
+
+**Menu → Plex maintenance** (after Library health; phone: **🛠️ Plex maintenance**) keeps Plex Media Server quick. It's for admins, and it needs the **server owner's** Plex token in Settings → Plex.
+
+### Database health
+
+Plex keeps everything (libraries, watch history, metadata) in one SQLite database. As it changes, the database gets **fragmented**: its pages end up out of order on disk, and deleted rows leave **empty space**. Browsing, searching and scans then read more than they need to. Optimizing rewrites it in order.
+
+The page shows:
+
+| | |
+| --- | --- |
+| **Fragmented / out of order** | How much of the database isn't stored in order on disk. |
+| **Empty space** | Space left by deleted rows, and how much optimizing would free. |
+| **Database size**, **pending writes (WAL)** | The database file, and changes Plex hasn't merged into it yet. |
+| **Biggest tables** | Where the size is, and how fragmented each table is. |
+
+The verdict is **in good shape**, **optimizing soon would help**, or **optimizing is recommended**. **Optimize database** asks Plex to optimize, shows Plex's progress, then measures again: History shows the result, e.g. *Fragmentation 81% → 0%, size 30 MB → 26 MB*. It asks once, and warns if people are watching: Plex can be slow to answer while it optimizes. **Check for damage** runs SQLite's integrity check. If it finds damage, don't optimize: stop Plex and restore its newest backup (Plex keeps them next to the database as `com.plexapp.plugins.library.db-YYYY-MM-DD`).
+
+**How it's measured.** MEDIARR opens Plex's database file **read-only** in the background and reads SQLite's own page statistics; it never writes to it. For that it needs Plex's data folder (the one called `Plex Media Server`, which contains `Plug-in Support/Databases`). It finds it by itself on the usual installs and Docker mounts, or you enter it on the page or set `MEDIARR_PLEX_DATA`. In Docker, mount Plex's config folder into MEDIARR:
+
+```yaml
+volumes:
+  - /path/to/plex/config:/plex:ro     # :ro is enough to measure; clearing the photo cache needs it writable
+```
+
+Without the folder, everything else on the page still works through Plex's API, including Optimize, just without the measurements.
+
+### Cleanups
+
+| Cleanup | What it does |
+| --- | --- |
+| Clean bundles | Removes artwork and metadata left by deleted media. |
+| Empty trash | Removes items whose files are gone, in every library. Make sure all drives and shares are online first. |
+| Clean old cache files | Plex removes cache files it no longer needs. |
+| Clear old photo cache | Removes resized posters and thumbnails not used in 30 days (`Cache/PhotoTranscoder`, often many GB). Plex remakes any it needs. Needs the data folder writable. |
+| Back up database | Plex saves a copy of its database now. |
+
+### Performance settings
+
+The Plex settings that make the most difference to speed, with why each matters and, where there is one, a recommended value. Change them on the page (they go straight to Plex), or **Use recommended** for all at once:
+
+- Video preview thumbnails, chapter thumbnails, loudness analysis, intro, credits, ad and voice detection: **as a scheduled task**, so the heavy work happens in the maintenance window instead of when media is added.
+- Run scanner tasks at a lower priority: **on**. Scan automatically, partially: **on**.
+- The weekly optimize, bundle and cache cleanups, backups and media-analysis upgrades: **on**.
+- Hardware-accelerated decoding and encoding (Plex Pass): **on**. Background transcoder preset: **veryfast**.
+- DLNA server: **off** unless you use it. Verbose and debug logging: **off**.
+- Shown without a recommendation: maintenance window hours, full-scan interval, empty trash after scans, transcoder folder (put it on an SSD or in RAM), throttle buffer, conversion limit.
+
+Only settings your Plex version has are shown, with Plex's own wording and choices.
+
+### Also on the page
+
+- **Plex's scheduled tasks**, each with **Run now**.
+- **Storage**: sizes of Plex's databases (with backups), photo cache, all cache, metadata, media and logs.
+- **Automatic optimize**: weekly or monthly, at night (3–6 am). If the data folder is reachable it measures first and only optimizes when the database is fragmented over your threshold (10–30%); optionally only when nobody is watching. It's paused if the last damage check found problems.
+- **History** of everything done, by whom.
+
 ## Calendar, health, and activity
 
 ### Upcoming calendar
@@ -2140,6 +2207,7 @@ Treat API keys like passwords. Revoke and regenerate a key if it is exposed.
 | `SECURE_COOKIES` | automatic | Force secure-cookie behavior when set appropriately |
 | `TRUST_PROXY` | automatic | `1` always trusts `X-Forwarded-For`, `0` never does. By default it is trusted only from loopback/private-network peers (a reverse proxy on the host or a Docker network) |
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine Unix socket inside the container/process |
+| `MEDIARR_PLEX_DATA` | found automatically | Plex's data folder (`Plex Media Server`), for Plex maintenance's database measurements |
 | `MEDIARR_MUSIC_SCAN_THREADS` | `12` | How many songs the music scan reads at once (1–64) |
 | `MEDIARR_RUNTIME` | `docker` in the official image | `docker` or `node`: overrides how System Update and System info describe the runtime |
 | `MEDIARR_CONTAINER_NAME` | `mediarr` in the included Compose files | Name of MEDIARR's own container, used by one-click updates when the container ID can't be read; keep it equal to `container_name` |
@@ -2430,6 +2498,7 @@ MEDIARR/
 │   ├── vlinks.js                # Direct movie and TV links: share window and key manager
 │   ├── playback.js              # Playback engine: direct play, converted stream or live conversion, with fallbacks
 │   ├── health.js                # Library health page: dead movies and episodes, and their repair
+│   ├── plexcare.js              # Plex maintenance page: database health, optimize, cleanups, settings
 │   └── mobile.html              # Mobile application
 ├── .dockerignore
 ├── .gitignore
@@ -2453,6 +2522,7 @@ MEDIARR/
 ├── notify-media.js              # Media cards for notifications: artwork, details and links per service
 ├── media-index.js               # Keyframe index of MKV files, for exact converted streams
 ├── media-health.js              # Library health: finds items Plex has no video details for, repairs them via Plex/Radarr/Sonarr
+├── plex-maintenance.js          # Plex maintenance: database fragmentation (read-only), optimize, cleanups, performance settings
 ├── store.js                     # SQLite storage (mediarr.db) + migration from pre-2.2 JSON files
 └── update-helper.js             # One-shot Docker update/rollback helper
 ```
