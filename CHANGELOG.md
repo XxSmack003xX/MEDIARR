@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.21.0
+
+### Plex maintenance
+
+- **Database health.** Admins get **Plex maintenance** (desktop menu, after Library health; phone: **🛠️ Plex maintenance**). It shows how fragmented Plex's library database is (how much of it is out of order on disk), how much is empty space, its size and pending writes, with a verdict: in good shape, optimizing soon would help, or optimizing is recommended. **Biggest tables** shows where the size and fragmentation are.
+- **How it's measured:** MEDIARR reads Plex's database file read-only (it never writes to it), in the background, using SQLite's own page statistics. It works with Plex's custom search tables and with a read-only mount. It needs Plex's data folder: MEDIARR finds it on the usual installs and Docker mounts (`/plex`, `/config/Library/Application Support/Plex Media Server`, `/var/lib/plexmediaserver/…`, Windows, macOS, Synology, unRAID), or set it on the page or with `MEDIARR_PLEX_DATA`. It also checks that the database belongs to the Plex server MEDIARR is connected to.
+- **Optimize database** asks Plex to optimize, follows Plex's progress, measures before and after ("Fragmentation 81% → 0%, size 30 MB → 26 MB") and sends a notification. It asks once, and warns when people are watching. Works without the data folder too (just without the measurements).
+- **Check for damage** runs SQLite's integrity check read-only. If the database is damaged, it says so and how to restore Plex's backup, and automatic optimizing is paused.
+- **Cleanups:** clean bundles, empty trash (every library), clean old cache files, back up the database, and clear old photo cache (resized images not used in 30 days; needs the data folder writable). Each shows when it last ran and what it did.
+- **Performance settings:** Plex's settings that affect speed (preview thumbnails, chapter thumbnails, loudness, intro and credits detection as scheduled tasks; low-priority scans; automatic partial scans; hardware acceleration; transcoder folder and presets; maintenance window; DLNA; verbose logging), each with why it matters and a recommended value where there is one. Change them right there, or **Use recommended** for all at once. Only settings your Plex has are shown, with Plex's own choices.
+- **Plex's scheduled tasks** with **Run now**, **Storage** (sizes of Plex's databases, caches, metadata, media and logs), **History**, and **Automatic optimize** (weekly or monthly at night, only when the database is fragmented, optionally only when nobody's watching).
+- API (admins): `GET /api/admin/plexcare`; `POST /api/admin/plexcare/measure`, `/integrity`, `/folders`, `/action` (`optimize`, `bundles`, `trash`, `cache`, `backup`, `photocache`), `/butler`, `/prefs`, `/settings`. State is kept in `plex-care.json` in the data folder.
+
 ## 2.20.0
 
 ### Library health
