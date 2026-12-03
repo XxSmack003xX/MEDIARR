@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.22.1
+
+### Fixed
+
+- **Plex maintenance: Back up database, Clean old cache files and Run now failed with "Plex answered HTTP 404".** Plex starts its scheduled tasks with a POST request and MEDIARR sent a PUT, which Plex doesn't accept. They now work. If Plex doesn't have a task, or it's turned off in Plex's Settings → Scheduled Tasks, MEDIARR now says that instead of showing an HTTP error.
+
 ## 2.22.0
 
 ### Plex maintenance

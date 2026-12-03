@@ -68,8 +68,8 @@ const ACTIONS = {
   optimize: { title: 'Optimize database', req: ['PUT', '/library/optimize?async=1'], watch: /optimi[sz]|database/i, notify: true },
   bundles: { title: 'Clean bundles', req: ['PUT', '/library/clean/bundles?async=1'], watch: /bundle|clean/i },
   trash: { title: 'Empty trash', each: 'emptyTrash', watch: /trash/i },
-  cache: { title: 'Clean old cache files', req: ['PUT', '/butler/CleanOldCacheFiles'], watch: /cache/i },
-  backup: { title: 'Back up database', req: ['PUT', '/butler/BackupDatabase'], watch: /back ?up/i },
+  cache: { title: 'Clean old cache files', req: ['POST', '/butler/CleanOldCacheFiles'], watch: /cache/i },
+  backup: { title: 'Back up database', req: ['POST', '/butler/BackupDatabase'], watch: /back ?up/i },
   photocache: { title: 'Clear old photo cache', local: true }
 };
 
@@ -351,7 +351,8 @@ function createPlexCare (d) {
           const secs = ((await plex('/library/sections')).Directory || []);
           for (const s of secs) { job.phase = A.title + ': ' + s.title; await plex('/library/sections/' + encodeURIComponent(s.key) + '/' + A.each, 'PUT'); }
           note = secs.length + ' ' + (secs.length === 1 ? 'library' : 'libraries');
-        } else await plex(A.req[1], A.req[0], 60000);
+        } else if (A.req[1].startsWith('/butler/')) await butlerStart(A.req[1].slice(8), A.title);
+        else await plex(A.req[1], A.req[0], 60000);
         job.phase = 'Plex is working'; job.progress = null;
         const done = await waitForPlex(A.watch, name === 'optimize' ? 3 * 3600000 : 3600000);
         if (!done) note = (note ? note + '. ' : '') + 'Still running in Plex after a long time';
@@ -419,6 +420,14 @@ function createPlexCare (d) {
   }
 
   /* ---------- scheduled tasks in Plex ---------- */
+  // Plex starts one of its scheduled (butler) tasks with POST /butler/<name>
+  async function butlerStart (name, title) {
+    try { await plex('/butler/' + name, 'POST', 60000); }
+    catch (e) {
+      if (e.status === 404) { const er = new Error('Plex doesn’t have the task “' + (title || name) + '”, or it’s turned off in Plex’s Settings → Scheduled Tasks'); er.status = 400; throw er; }
+      throw e;
+    }
+  }
   async function butler () {
     try { const mc = await plex('/butler'); const list = (mc.ButlerTasks && mc.ButlerTasks.ButlerTask) || mc.ButlerTask || []; return list.map(t => ({ name: t.name, title: t.title || t.name, description: t.description || '', enabled: t.enabled !== false, interval: t.interval || 0 })); } catch (_) { return []; }
   }
@@ -521,7 +530,7 @@ function createPlexCare (d) {
       if (p === '/api/admin/plexcare/butler') {
         const name = String(b.task || '');
         if (!/^[A-Za-z]+$/.test(name)) return d.sendJSON(res, 400, { message: 'Unknown task' });
-        await plex('/butler/' + name, 'PUT');
+        await butlerStart(name, b.title);
         addHistory({ action: 'butler', title: 'Started ' + (b.title || name), ok: true, note: 'Plex runs it in the background', who: me.username });
         return d.sendJSON(res, 200, { ok: true });
       }
