@@ -222,7 +222,7 @@ const DEFAULT_CONFIG = {
   webdav: { source: 'webdav', localPath: '', url: '', username: '', password: '', folder: '', mode: 'redirect', transcode: false, encSpeed: 'balanced', hwAccel: 'auto' },   // source: 'webdav' | 'local'   // encSpeed: balanced|faster|fastest|quality; hwAccel: auto|off
   playback: { autoSelect: true, pathMappings: [] },   // automatic playback + Arr-root -> media-source path mappings
   player: { seekPreviews: true, watchTogether: true, subLangs: 'en', opensubtitles: { apiKey: '', username: '', password: '' } },   // video player extras (2.14)
-  videoLinks: { enabled: true, maxDays: 30, defaultDays: 7, users: true },   // direct movie and TV links (2.16); users = non-admins may make them
+  videoLinks: { enabled: true, maxDays: 30, defaultDays: 7, users: true, convert: true, convertCacheGB: 50, convertKeepDays: 14 },   // direct movie and TV links (2.16); users = non-admins may make them; convert* (2.23): converted links
   mediaHealth: { schedule: 'off', analyzeFirst: true, blocklist: true, autoRepair: false },   // Library health (2.20)
   plexCare: { dataPath: '', autoOptimize: 'off', threshold: 15, onlyIdle: true },   // Plex maintenance (2.21)
   realtime: { webhookToken: '', setupComplete: false },
@@ -4022,7 +4022,11 @@ const mediaHealth = require('./media-health').createMediaHealth({
 const plexCare = require('./plex-maintenance').createPlexCare({
   readConfig, writeConfig, upstream, normUrl, dataDir: DATA_DIR, notify: (...a) => notify(...a), sendJSON, readBody, log: m => console.log('  ' + m)
 });
-const videoLinks = require('./video-links').createVideoLinks({
+const linkConvert = require('./link-convert').createLinkConvert({
+  ffmpeg: () => FFMPEG, ffprobe: () => FFPROBE, mediaInput: rel => mediaInput(readConfig().webdav, rel), isLocalSource, localTarget,
+  readConfig, dataDir: DATA_DIR, encSpeed: () => ENC_PRESET[(readConfig().webdav || {}).encSpeed] || 'veryfast', log: m => console.log('  ' + m)
+});
+const videoLinks = require('./video-links').createVideoLinks({ convert: linkConvert,
   store, fs, path, readConfig, readUsers, userApproved, isLocalSource, localTarget, webdavTarget, webdavAuthHeader, upstream,
   safeSegments, parsePropfind, VIDEO_EXT, webdavStream, requestBaseUrl, clientIp, sendJSON, readBody, linkExpiryFor
 });
@@ -8603,7 +8607,7 @@ const server = http.createServer(async (req, res) => {
         return sendJSON(res, 404, { message: 'Not found' });
       }
       // ---- direct movie and TV links (2.16): everyone manages their own keys; admins see and revoke all ----
-      if (p === '/api/video/keys' || p.startsWith('/api/video/keys/')) {
+      if (p === '/api/video/keys' || p.startsWith('/api/video/keys/') || p.startsWith('/api/video/convert/') || p === '/api/video/converted' || p.startsWith('/api/video/converted/')) {
         if ((await videoLinks.api(req, res, u, me)) !== false) return;
         return sendJSON(res, 404, { message: 'Not found' });
       }

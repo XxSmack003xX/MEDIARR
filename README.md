@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.23
+
+- **Converted direct links**: share a movie or episode as MP4 (H.264, H.265 or AV1), WebM (VP9) or MKV with every track, in the resolution, quality and audio you choose. It plays straight away and becomes seekable and downloadable once converted. See [Direct movie and TV links](#direct-movie-and-tv-links).
+
 ## MEDIARR 2.22
 
 - **Browse for Plex's data folder** in Plex maintenance, instead of typing the path. See [Plex maintenance](#plex-maintenance).
@@ -230,7 +234,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.22.2-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.23.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -249,7 +253,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.22.2 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.23.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -1656,7 +1660,20 @@ A direct link plays a movie or an episode outside MEDIARR (VLC, Infuse, Kodi, MP
 
 **Link keys.** Every link is made with a link key. When you share something for the first time, MEDIARR offers a **New key just for this video** (or episode, season, show or folder): that key opens only that file or folder, so it's safe to send to a friend. A **key for everything** opens anything you can browse in Downloads; keep that one for your own devices. A key can't sign in or use anything else in MEDIARR. Each key has its own expiry (1 hour, 1 day, 7, 30 or 90 days, 1 year, or never if the admin allows it), which its owner can change at any time, even after it expired, or revoke. Each key shows how often it was used and when.
 
-**Options.** **Original file** plays the file as it is and supports seeking. **Convert while playing** has MEDIARR convert the video with ffmpeg for players that can't open the original (no seeking). **Download instead of play** makes the browser save the file.
+**Format.** When you share, pick how the video is delivered:
+
+| Format | Good for |
+| --- | --- |
+| **Original file, as it is** | Fastest; seeking works. For players that support the file's format (VLC, Infuse, Kodi). |
+| **MP4 · H.264** | Plays everywhere: browsers, phones, TVs, every player. |
+| **MP4 · H.265 (HEVC)** | About half the size of H.264. Apple devices, newer TVs, VLC, Infuse. |
+| **MP4 · AV1** | Smallest files. Newer browsers, phones and TVs. |
+| **WebM · VP9** | Open format for browsers (Chrome, Firefox, Edge) and Android. |
+| **MKV · H.264, all tracks** | Keeps every audio language and subtitle. VLC, Kodi, Infuse, Plex. |
+
+For a converted format, also pick the **resolution** (same as the original, 4K, 1440p, 1080p, 720p or 480p; videos are never enlarged), the **quality** (high, balanced or small file) and the **audio** (stereo, or surround up to 5.1). HDR videos are turned into normal colours (SDR) so they look right everywhere. Only formats the server's ffmpeg can make are offered, and MEDIARR remembers your last choice.
+
+**How converting works.** Each video is converted once, in the background, starting when you copy or open the link (or when someone first opens it). The link plays straight away while it converts; once it's done, seeking and downloading work too, and the share window shows the progress and when it's ready. When the video already has the right codec and size, only the audio is converted, which is quick. For a season or show, each episode is converted the first time it's played, and the next episode is converted while it plays. The format is part of the link and signed by the server, so someone you share it with can't change it. **Download instead of play** makes the browser save the file (with the new file name, e.g. `Heat (1995).mp4`). Older links made with **Convert while playing** (`?transcode=1`) still work.
 
 **Playlists** list the videos in a folder and then in each sub-folder, in natural order (Episode 2 before Episode 10), three folder levels deep. Samples and Plex extras folders (`Extras`, `Featurettes`, `Trailers`, `Behind The Scenes`, `Deleted Scenes` and the like) are left out.
 
@@ -1665,6 +1682,7 @@ A direct link plays a movie or an episode outside MEDIARR (VLC, Infuse, Kodi, MP
 - **Allow direct links**: turning it off stops every movie and TV link at once; turning it back on restores them. Music links have their own switch in the music player.
 - **Let everyone make links**: when off, only admins can share, and links made by other people stop working until it's turned back on.
 - **Longest a key can work** (1 day to 1 year, or no limit) and the **default** for new keys. Lowering the limit also shortens keys that already run longer.
+- **Allow converted links** (on by default), **space for converted videos** (10 GB to 1 TB, default 50 GB; the least recently used are removed first) and **delete a converted video after** it hasn't been used for 3 days to 90 days (default 2 weeks). The list below them shows every converted video, its format and size, with **Remove**. Converted videos are kept in `converted/` in the data folder. One video is converted at a time (`MEDIARR_CONVERT_JOBS` for more); one someone is waiting for goes first.
 - Admins see everyone's keys (but not the keys themselves) and can revoke any of them. Deleting a user removes their keys; expired keys are forgotten 30 days after they expire.
 
 **Good to know.** Links work from any device that can reach your MEDIARR, so for friends outside your network MEDIARR needs a public address (see [Reverse proxies](#reverse-proxies)). Links stream from your local folder or WebDAV server through MEDIARR, support seeking and are allowed from other websites (CORS). Playing a link doesn't count toward anyone's daily download limit. Only videos and subtitle files can be opened; hidden files and paths outside the download folder can't.
@@ -2221,6 +2239,7 @@ Treat API keys like passwords. Revoke and regenerate a key if it is exposed.
 | `SECURE_COOKIES` | automatic | Force secure-cookie behavior when set appropriately |
 | `TRUST_PROXY` | automatic | `1` always trusts `X-Forwarded-For`, `0` never does. By default it is trusted only from loopback/private-network peers (a reverse proxy on the host or a Docker network) |
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine Unix socket inside the container/process |
+| `MEDIARR_CONVERT_JOBS` | `1` | How many videos converted links convert at the same time |
 | `MEDIARR_PLEX_DATA` | found automatically | Plex's data folder (`Plex Media Server`), for Plex maintenance's database measurements |
 | `MEDIARR_MUSIC_SCAN_THREADS` | `12` | How many songs the music scan reads at once (1–64) |
 | `MEDIARR_RUNTIME` | `docker` in the official image | `docker` or `node`: overrides how System Update and System info describe the runtime |
@@ -2536,6 +2555,7 @@ MEDIARR/
 ├── notify-media.js              # Media cards for notifications: artwork, details and links per service
 ├── media-index.js               # Keyframe index of MKV files, for exact converted streams
 ├── media-health.js              # Unplayable media: finds items Plex has no video details for, repairs them via Plex/Radarr/Sonarr
+├── link-convert.js              # Converted direct links: MP4/WebM/MKV conversions, cached, streamed while converting
 ├── plex-maintenance.js          # Plex maintenance: database fragmentation (read-only), optimize, cleanups, performance settings
 ├── store.js                     # SQLite storage (mediarr.db) + migration from pre-2.2 JSON files
 └── update-helper.js             # One-shot Docker update/rollback helper

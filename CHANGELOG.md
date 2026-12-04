@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.23.0
+
+### Converted direct links
+
+- **Choose the format when you share a movie or episode.** The share window has a **Format** menu: the original file, or **MP4 · H.264** (plays everywhere), **MP4 · H.265 (HEVC)**, **MP4 · AV1**, **WebM · VP9**, or **MKV · H.264 with every audio and subtitle track**. Then **Resolution** (original, 4K, 1440p, 1080p, 720p, 480p; never enlarged), **Quality** (high, balanced, small file) and **Audio** (stereo, or surround up to 5.1). Only formats the server's ffmpeg can make are offered, and your last choice is remembered.
+- **Plays straight away, seekable when done.** Each video is converted once in the background, starting when you copy or open the link. While it converts, the link already plays; when it's done it's a normal file that seeks and downloads (MP4s have their index at the front). The share window shows progress, time left and the size when ready. If the video already has the right codec and size, only the audio is converted. HDR is turned into normal colours (SDR). Downloads get the new name (`Heat (1995).mp4`).
+- **Shows and seasons**: playlists carry the format to every episode; each is converted when first played, and the next episode is converted while one plays.
+- **Safe to share**: the format is part of the link and signed with a secret only the server knows, so whoever gets the link can't change it.
+- **For admins** (Direct links → For everyone): **Allow converted links**, **space for converted videos** (default 50 GB, least recently used removed first), **delete after** 3–90 days unused (default 2 weeks), and a list of converted videos with **Remove**. `MEDIARR_CONVERT_JOBS` sets how many convert at once (default 1); one someone is waiting for goes first.
+- API: `GET /api/video/convert/options`, `POST|GET /api/video/keys/<id>/convert`, admins: `GET /api/video/converted`, `DELETE /api/video/converted/<id>`. Links: `?c=<format>.<signature>`.
+
 ## 2.22.2
 
 ### Fixed
