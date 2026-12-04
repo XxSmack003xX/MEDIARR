@@ -1,7 +1,7 @@
 /* MEDIARR 2.0 — shared responsive Intelligence Hub for desktop, mobile and installed PWA. */
 (function(){
 'use strict';
-const V='2.22.1';
+const V='2.22.2';
 let root=null,tab='overview',snap=null,notifyTimer=null,deferredInstall=null;
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtBytes=n=>{n=Number(n)||0;if(!n)return '0 B';const u=['B','KB','MB','GB','TB','PB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return (i<2?n.toFixed(0):n.toFixed(1))+' '+u[i];};
@@ -44,14 +44,16 @@ async function overview(){
  const d=await ensureSnap(true),s=d.summary||{};
  body(`<div class="v2hero"><h2>Your media server, one lifecycle.</h2><p>Requested → Searching → Downloading → Imported → Verified on disk → Plex → Watched</p></div>
  <div class="v2grid">${stat(s.movies,'Movies')}${stat(s.series,'TV Series')}${stat(s.activeDownloads,'Active downloads')}${stat(s.missingMovies,'Missing movies')}${stat(s.missingEpisodes,'Missing episodes')}${stat(s.plexStreams,'Plex streams')}</div>
- <div class="v2cols"><section class="v2panel"><h3>Needs attention</h3><div class="v2list">${problemRows((d.problems||[]).slice(0,10))}</div></section>
+ <div class="v2cols"><section class="v2panel"><h3>Needs attention</h3><div class="v2list">${problemRows((d.problems||[]).slice(0,10),d)}</div></section>
  <section class="v2panel"><h3>Recent requests / additions</h3><div class="v2list">${requestRows((d.requests||[]).slice(0,10))}</div></section></div>`);
 }
-function problemRows(items){if(!items.length)return '<div class="v2empty">Everything looks healthy.</div>';return items.map(x=>`<div class="v2row ${x.severity==='warn'?'v2warn':''}"><div class="grow"><div class="title">${esc(x.title)}</div><div class="v2meta">${esc(x.detail)}</div></div><span class="v2pill">${esc(x.service)}</span>${x.action&&user()&&user().role==='admin'?'<button class="v2btn" data-repair="'+esc(x.service)+':'+esc(x.id)+'">Repair</button>':''}</div>`).join('');}
+function sourceNote(d){const s=(d&&d.sources)||{},out=[];for(const [k,n,w] of [['radarr','Radarr','movies'],['sonarr','Sonarr','episodes']]){const x=s[k];if(x&&x.ok===false)out.push('<div class="v2row v2warn"><div class="grow"><div class="title">Couldn’t read '+n+'</div><div class="v2meta">'+n+' '+esc(x.error||'didn’t answer')+', so missing '+w+' can’t be listed or repaired right now. Check '+n+' in Settings, then reopen this page.</div></div><span class="v2pill">'+k+'</span></div>');}return out.join('');}
+function problemRows(items,d){const note=sourceNote(d);if(!items.length)return note||'<div class="v2empty">Everything looks healthy.</div>';return note+problemRowsOnly(items);}
+function problemRowsOnly(items){return items.map(x=>`<div class="v2row ${x.severity==='warn'?'v2warn':''}"><div class="grow"><div class="title">${esc(x.title)}</div><div class="v2meta">${esc(x.detail)}</div></div><span class="v2pill">${esc(x.service)}</span>${x.action&&user()&&user().role==='admin'?'<button class="v2btn" data-repair="'+esc(x.service)+':'+esc(x.id)+'">Repair</button>':''}</div>`).join('');}
 function requestRows(items){if(!items.length)return '<div class="v2empty">No recent requests.</div>';return items.map(x=>`<div class="v2row"><div class="grow"><div class="title">${esc(x.title)} ${x.year?'('+esc(x.year)+')':''}</div><div class="v2meta">${esc(x.username||'system')} · ${age(x.ts)}</div></div><span class="v2pill">${esc(x.service)}</span></div>`).join('');}
 async function library(){
  const d=await ensureSnap(true);
- body(`<div class="v2grid">${stat(d.summary.missingMovies,'Missing movies')}${stat(d.summary.missingEpisodes,'Missing episodes')}${stat(d.summary.problems,'Issues')}${stat(d.summary.movies+d.summary.series,'Library titles')}</div><section class="v2panel"><h3>Media Intelligence findings</h3><div class="v2list">${problemRows(d.problems||[])}</div></section>`);
+ body(`<div class="v2grid">${stat(d.summary.missingMovies,'Missing movies')}${stat(d.summary.missingEpisodes,'Missing episodes')}${stat(d.summary.problems,'Issues')}${stat(d.summary.movies+d.summary.series,'Library titles')}</div><section class="v2panel"><h3>Media Intelligence findings</h3><div class="v2list">${problemRows(d.problems||[],d)}</div></section>`);
  root.querySelectorAll('[data-repair]').forEach(b=>b.onclick=async()=>{const [service,id]=b.dataset.repair.split(':');const old=b.textContent;b.disabled=true;b.textContent='Working…';try{const r=await api('/api/v2/admin/repair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({service,id})});b.textContent='✓ '+(r.message||'Queued');snap=null;}catch(e){b.textContent='⚠ '+e.message;}setTimeout(()=>{b.disabled=false;b.textContent=old;},3500);});
 }
 async function pipeline(){

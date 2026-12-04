@@ -353,12 +353,12 @@ function picker(V,start){
   setTimeout(()=>where.focus(),50);
 }
 
-/* menu entries after Library health (or Resource Monitor), admins only like them */
+/* menu entries after Unplayable media (or Resource Monitor), admins only like them */
 function install(){
   if(PHONE){
     const mon=document.getElementById('mMonitor');
     if(mon&&!document.getElementById('mPlexCare')){
-      const b=document.createElement('button');b.id='mPlexCare';b.type='button';b.className=mon.className;b.textContent='🛠️ Plex maintenance';b.style.display=mon.style.display;
+      const b=document.createElement('button');b.id='mPlexCare';b.type='button';b.className=mon.className;b.textContent='🧰 Plex maintenance';b.style.display=mon.style.display;
       (document.getElementById('mLibHealth')||mon).after(b);
       b.onclick=()=>{try{const m=document.getElementById('menu');const oc=m&&window.bootstrap&&bootstrap.Offcanvas.getInstance(m);if(oc)oc.hide();}catch(_){}open();};
       new MutationObserver(()=>{b.style.display=mon.style.display;}).observe(mon,{attributes:true,attributeFilter:['style']});

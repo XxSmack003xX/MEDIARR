@@ -17,7 +17,7 @@ MEDIARR 2.21 adds **Plex maintenance**. See [Plex maintenance](#plex-maintenance
 
 ## MEDIARR 2.20
 
-MEDIARR 2.20 adds **Library health**. See [Library health](#library-health).
+MEDIARR 2.20 adds the scanner now called **Unplayable media** (it was called Library health until 2.22.2). See [Unplayable media](#unplayable-media).
 
 - **Finds dead movies and episodes**: everything Plex shows "Resolution: None" for, whether the file was never analysed, is empty or has gone missing.
 - **Lists them** with the problem, the file and whether Radarr or Sonarr has it, and saves the list as a CSV file.
@@ -230,7 +230,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.22.1-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.22.2-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -249,7 +249,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.22.1 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.22.2 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -289,7 +289,7 @@ This README is written against the **v2.22.1 source in this repository**. Featur
 - [Automatic playback selection and Transcode Dashboard](#automatic-playback-selection-and-transcode-dashboard)
 - [Calendar, health, and activity](#calendar-health-and-activity)
 - [Resource Monitor](#resource-monitor)
-- [Library health](#library-health)
+- [Unplayable media](#unplayable-media)
 - [Plex maintenance](#plex-maintenance)
 - [Favorites and automation](#favorites-and-automation)
 - [RSS auto-add](#rss-auto-add)
@@ -1759,9 +1759,11 @@ The dashboard API is administrator-only (`GET /api/admin/transcodes`). MEDIARR d
 
 The monitor only takes readings while the page is open, every 2 seconds, and stops a minute after it's closed; MEDIARR keeps nothing on disk. Pause stops the updates while you read.
 
-## Library health
+## Unplayable media
 
-**Menu → Library health** (next to Resource Monitor; phone: **🩺 Library health**) finds movies and episodes that Plex can't play because it has no video details for them: when you open them in Plex, the resolution says **None**. It's for admins only.
+**Menu → Unplayable media** (next to Resource Monitor; phone: **🎞️ Unplayable media**) finds movies and episodes that Plex can't play because it has no video details for them: when you open them in Plex, the resolution says **None**. It's for admins only.
+
+It's for files Plex can't play. Movies and episodes that have **no file at all** (missing in Radarr or Sonarr) are under **Library health** → **Library Intelligence**, each with **Repair**; the page links there.
 
 **Checking.** **Check my library** reads every movie and TV library in Plex (about a minute for tens of thousands of items) and flags items:
 
@@ -1785,7 +1787,7 @@ Click an item to see every step taken. Items that Radarr/Sonarr don't have are m
 
 ## Plex maintenance
 
-**Menu → Plex maintenance** (after Library health; phone: **🛠️ Plex maintenance**) keeps Plex Media Server quick. It's for admins, and it needs the **server owner's** Plex token in Settings → Plex.
+**Menu → Plex maintenance** (after Unplayable media; phone: **🧰 Plex maintenance**) keeps Plex Media Server quick. It's for admins, and it needs the **server owner's** Plex token in Settings → Plex.
 
 ### Database health
 
@@ -2509,7 +2511,7 @@ MEDIARR/
 │   ├── nav.js                   # Shared Escape/Back/keyboard handling and address-bar state
 │   ├── vlinks.js                # Direct movie and TV links: share window and key manager
 │   ├── playback.js              # Playback engine: direct play, converted stream or live conversion, with fallbacks
-│   ├── health.js                # Library health page: dead movies and episodes, and their repair
+│   ├── health.js                # Unplayable media page: dead movies and episodes, and their repair
 │   ├── plexcare.js              # Plex maintenance page: database health, optimize, cleanups, settings
 │   └── mobile.html              # Mobile application
 ├── .dockerignore
@@ -2533,7 +2535,7 @@ MEDIARR/
 ├── video-links.js               # Direct movie and TV links: link keys, streaming links, folder playlists
 ├── notify-media.js              # Media cards for notifications: artwork, details and links per service
 ├── media-index.js               # Keyframe index of MKV files, for exact converted streams
-├── media-health.js              # Library health: finds items Plex has no video details for, repairs them via Plex/Radarr/Sonarr
+├── media-health.js              # Unplayable media: finds items Plex has no video details for, repairs them via Plex/Radarr/Sonarr
 ├── plex-maintenance.js          # Plex maintenance: database fragmentation (read-only), optimize, cleanups, performance settings
 ├── store.js                     # SQLite storage (mediarr.db) + migration from pre-2.2 JSON files
 └── update-helper.js             # One-shot Docker update/rollback helper
