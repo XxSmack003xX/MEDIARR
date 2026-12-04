@@ -69,6 +69,13 @@ const CSS=`
 .vl-btn.dan:hover{border-color:var(--vl-bad)}
 .vl-btn[disabled]{opacity:.55;cursor:default}
 .vl-opts{display:flex;gap:8px;flex-wrap:wrap}
+.vl-hint{font-size:12.5px;color:var(--vl-m);margin-top:-2px}
+.vl-row.three>.vl-f{min-width:150px}
+.vl-conv{display:grid;gap:8px;padding:12px 14px;border-radius:12px;border:1px solid var(--vl-l);background:var(--vl-p);font-size:13px;color:var(--vl-m)}
+.vl-conv b{color:var(--vl-t)}.vl-conv.ok{border-color:color-mix(in srgb,#35c98a 45%,var(--vl-l))}.vl-conv.ok b{color:#35c98a}.vl-conv.bad{border-color:color-mix(in srgb,#f0625d 50%,var(--vl-l))}.vl-conv.bad b{color:#f0625d}
+.vl-bar{height:6px;border-radius:99px;background:var(--vl-l);overflow:hidden}.vl-bar i{display:block;height:100%;background:var(--vl-a);border-radius:99px;transition:width .5s}
+.vl-copies{display:grid;gap:6px}.vl-copy{display:flex;gap:10px;align-items:center;padding:9px 12px;border:1px solid var(--vl-l);border-radius:10px;background:var(--vl-p);font-size:13px}
+.vl-copy .tx{flex:1;min-width:0}.vl-copy .tx b{display:block;color:var(--vl-t);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vl-copy .tx span{color:var(--vl-m);font-size:12px}
 .vl-chip{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:99px;border:1px solid var(--vl-l);background:var(--vl-p);color:var(--vl-m);font-size:13px;font-weight:700;cursor:pointer;user-select:none;transition:all .15s}
 .vl-chip input{display:none}
 .vl-chip i{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;display:inline-block;position:relative}
@@ -152,7 +159,7 @@ const encPath=p=>String(p||'').split('/').filter(Boolean).map(encodeURIComponent
 const baseName=p=>String(p||'').split('/').filter(Boolean).pop()||'';
 function linkUrl(key,t,o){
   o=o||{};
-  const q=[];if(o.transcode)q.push('transcode=1');if(o.dl&&t.kind==='file')q.push('dl=1');
+  const q=[];if(o.c)q.push('c='+encodeURIComponent(o.c));else if(o.transcode)q.push('transcode=1');if(o.dl&&t.kind==='file')q.push('dl=1');
   const base=location.origin+'/video/d/'+key+'/';
   const u=t.kind==='file'?base+'f/'+encPath(t.path):base+'folder/'+(t.path?encPath(t.path)+'/':'')+'playlist.m3u8';
   return u+(q.length?'?'+q.join('&'):'');
@@ -202,7 +209,26 @@ function expirySelect(id,pol,cur){
   return '<select class="vl-sel" id="'+id+'">'+linkChoices(pol).map(([h,l])=>'<option value="'+h+'"'+(h===def?' selected':'')+'>'+l+'</option>').join('')+'</select>';
 }
 
-const S={data:null,at:0};
+const S={data:null,at:0,conv:null};
+async function convOptions(){if(S.conv)return S.conv;try{S.conv=await api('/api/video/convert/options');}catch(_){S.conv={enabled:false,formats:[]};}return S.conv;}
+const FKEY='mediarr.vlFormat';
+function lastFormat(){try{return JSON.parse(localStorage.getItem(FKEY)||'null');}catch(_){return null;}}
+function rememberFormat(f){try{localStorage.setItem(FKEY,JSON.stringify(f));}catch(_){}}
+const fmtBytes=n=>{n=Number(n)||0;const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return (i?n.toFixed(n<10?1:0):n)+' '+u[i];};
+const fmtEta=s=>s<90?'under 2 min':s<3600?'about '+Math.round(s/60)+' min':'about '+(s/3600).toFixed(1)+' h';
+function convStatus(st,t){
+  if(!st)return '';
+  const s=st.status;
+  if(t.kind!=='file')return '<div class="vl-conv"><div>Each episode is converted the first time it’s played, and the next one is converted while it plays. Every one plays straight away; seeking works once it’s converted.</div></div>';
+  if(s==='ready')return '<div class="vl-conv ok"><div><b>✓ Ready</b> · '+fmtBytes(st.bytes)+' · plays, seeks and downloads'+(st.hdr?' · HDR turned into normal colours':'')+'</div></div>';
+  if(s==='failed')return '<div class="vl-conv bad"><div><b>Couldn’t convert this video.</b> '+esc(st.error||'')+'</div></div>';
+  if(s==='converting'||s==='finishing'||s==='queued'){
+    const p=s==='finishing'?1:Math.max(0.02,st.progress||0);
+    const txt=s==='queued'?'Waiting to convert'+(st.position>1?' ('+(st.position-1)+' ahead of it)':'')+'…':s==='finishing'?'Almost done…':'Converting… '+Math.round((st.progress||0)*100)+'%'+(st.eta?' · '+fmtEta(st.eta)+' left':'');
+    return '<div class="vl-conv"><div><b>'+txt+'</b> The link already plays; seeking and downloading work once it’s done.'+(st.copyVideo?' The video is kept as it is, so this is quick.':'')+'</div><div class="vl-bar"><i style="width:'+Math.round(p*100)+'%"></i></div></div>';
+  }
+  return '<div class="vl-conv"><div>Converted the first time someone opens the link (or now, when you copy or open it). It plays straight away; seeking and downloading work once it’s done.</div></div>';
+}
 async function load(force){
   if(!force&&S.data&&Date.now()-S.at<15000)return S.data;
   S.data=await api('/api/video/keys');S.at=Date.now();
@@ -216,7 +242,27 @@ function share(opts){
     .map(t=>Object.assign({},t,{path:String(t.path||'').split('/').filter(Boolean).join('/')}));
   let ti=Math.max(0,Math.min(targets.length-1,Number(opts.index)||0));
   const m=sheet('Direct link',opts.title||targets[ti].label||baseName(targets[ti].path),I.link);
-  let sel='',fmt={transcode:false,dl:false},busy=false;
+  const lf=lastFormat()||{};
+  let sel='',fmt={f:lf.f||'orig',r:lf.r||'1080',q:lf.q||'b',a:lf.a||'st',dl:false,c:'',st:null,for:''},busy=false,poll=0;
+  const fmtFor=(k,t)=>k.id+'|'+t.path+'|'+[fmt.f,fmt.r,fmt.q,fmt.a].join('.');
+  async function signFormat(k,t,prepare){
+    const want=fmtFor(k,t);
+    try{
+      const r=await api('/api/video/keys/'+k.id+'/convert',{method:'POST',body:{path:t.path,settings:{f:fmt.f,r:fmt.r,q:fmt.q,a:fmt.a},prepare:!!prepare}});
+      if(fmtFor(k,t)!==want)return;
+      fmt.c=r.c;fmt.for=want;fmt.st=r.status||(t.kind==='file'?null:{status:'folder'});
+    }catch(e){fmt.c='';fmt.for=want;fmt.st={status:'failed',error:e.message};}
+    if(m.el.isConnected)paint();
+  }
+  function watch(k,t){
+    clearTimeout(poll);
+    if(!m.el.isConnected||t.kind!=='file'||!fmt.c||!fmt.st||!['queued','converting','finishing'].includes(fmt.st.status))return;
+    poll=setTimeout(async()=>{
+      if(!m.el.isConnected)return;
+      try{const r=await api('/api/video/keys/'+k.id+'/convert?path='+encodeURIComponent(t.path)+'&c='+encodeURIComponent(fmt.c));if(fmtFor(k,t)===fmt.for){fmt.st=r.status;const box=m.body.querySelector('#vlConv');if(box)box.innerHTML=convStatus(fmt.st,t);}}catch(_){}
+      watch(k,t);
+    },2000);
+  }
   const paint=async()=>{
     let d;
     try{d=await load();}catch(e){m.body.innerHTML='<div class="vl-note bad">'+I.warn+'<div>'+esc(e.message)+'</div></div>';return;}
@@ -250,22 +296,36 @@ function share(opts){
         +'<div class="vl-foot"><button class="vl-a" type="button" data-manage>'+I.key+'Manage link keys</button><button class="vl-btn pri" type="button" id="vlCreate">'+I.link+'Create link</button></div>';
       m.body.innerHTML=h;
     }else{
-      const url=linkUrl(k.key,t,fmt);
+      const CO=await convOptions();
+      if(!m.el.isConnected)return;
+      const convOn=CO.enabled&&CO.formats.length,isConv=convOn&&fmt.f!=='orig'&&CO.formats.some(x=>x.id===fmt.f);
+      if(!isConv)fmt.f='orig';
+      const want=isConv?fmtFor(k,t):'';
+      if(isConv&&fmt.for!==want){fmt.c='';fmt.st=null;signFormat(k,t,false);}
+      const pending=isConv&&!fmt.c;
+      const url=pending?'':linkUrl(k.key,t,{c:isConv?fmt.c:'',dl:fmt.dl});
       const wider=k.scope!==t.path;
-      h+='<div class="vl-f"><label for="vlUrl">'+(t.kind==='file'?'Link to this '+word:'Playlist (M3U) with every episode and video')+'</label><div class="vl-url"><input class="vl-inp" id="vlUrl" readonly value="'+esc(url)+'"><button class="vl-btn pri" type="button" id="vlCopy">'+I.copy+'Copy</button><a class="vl-btn" id="vlOpen" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+I.open+'Open</a></div></div>'
-        +'<div class="vl-opts" role="group" aria-label="Link options">'
-        +'<label class="vl-chip'+(!fmt.transcode?' on':'')+'"><input type="radio" name="vlFmt" value="orig"'+(!fmt.transcode?' checked':'')+'><i></i>Original file</label>'
-        +'<label class="vl-chip'+(fmt.transcode?' on':'')+'" title="MEDIARR converts the video while it plays, for players that can’t open the original. Seeking isn’t possible."><input type="radio" name="vlFmt" value="tc"'+(fmt.transcode?' checked':'')+'><i></i>Convert while playing</label>'
-        +(t.kind==='file'?'<label class="vl-chip box'+(fmt.dl?' on':'')+'"><input type="checkbox" id="vlDl"'+(fmt.dl?' checked':'')+'><i></i>Download instead of play</label>':'')
-        +'</div>'
+      const sel2=(id,lab,list,cur)=>'<div class="vl-f"><label for="'+id+'">'+lab+'</label><select class="vl-sel" id="'+id+'">'+list.map(o=>'<option value="'+esc(o.id)+'"'+(String(o.id)===String(cur)?' selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select></div>';
+      const F=isConv?CO.formats.find(x=>x.id===fmt.f):null;
+      h+=(convOn?'<div class="vl-f"><label for="vlFormat">Format</label><select class="vl-sel" id="vlFormat"><option value="orig"'+(!isConv?' selected':'')+'>Original file, as it is</option><optgroup label="Convert to">'+CO.formats.map(x=>'<option value="'+x.id+'"'+(x.id===fmt.f?' selected':'')+'>'+esc(x.label)+'</option>').join('')+'</optgroup></select><div class="vl-hint">'+(F?esc(F.hint)+(CO.hdrToSdr?'. HDR videos are turned into normal colours (SDR).':'.'):'Fastest. Plays in players that support the file’s format.')+'</div></div>':'')
+        +(isConv?'<div class="vl-row three">'+sel2('vlRes','Resolution',CO.res,fmt.r)+sel2('vlQ','Quality',CO.quality,fmt.q)+sel2('vlAud','Audio',CO.audio,fmt.a)+'</div>':'')
+        +'<div class="vl-f"><label for="vlUrl">'+(t.kind==='file'?'Link to this '+word:'Playlist (M3U) with every episode and video')+(isConv?' · '+esc(F.label):'')+'</label><div class="vl-url"><input class="vl-inp" id="vlUrl" readonly value="'+esc(url)+'"'+(pending?' placeholder="Making the link…"':'')+'><button class="vl-btn pri" type="button" id="vlCopy"'+(pending?' disabled':'')+'>'+I.copy+'Copy</button><a class="vl-btn" id="vlOpen" href="'+esc(url||'#')+'" target="_blank" rel="noopener noreferrer"'+(pending?' aria-disabled="true" style="pointer-events:none;opacity:.5"':'')+'>'+I.open+'Open</a></div></div>'
+        +(isConv?'<div id="vlConv">'+convStatus(fmt.st||{status:'not-started'},t)+'</div>':'')
+        +(t.kind==='file'?'<div class="vl-opts" role="group" aria-label="Link options"><label class="vl-chip box'+(fmt.dl?' on':'')+'"><input type="checkbox" id="vlDl"'+(fmt.dl?' checked':'')+'><i></i>Download instead of play</label></div>':'')
         +(!k.scope&&t.path?'<div class="vl-note warn">'+I.warn+'<div>This key opens <b>everything you can browse</b>, not just this '+word+'. To share with someone else, pick <b>New key just for this '+word+'</b>.</div></div>'
           :'<div class="vl-note">'+I.shield+'<div>Anyone with this link can '+(t.kind==='file'?'watch this '+word:'play every video in this '+word)+' without signing in '+(k.expires?'until <b>'+esc(new Date(k.expires).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}))+'</b> ('+esc(relTime(k.expires))+')':'until you revoke the key')+'.'+(wider&&k.scope?' The key covers all of “'+esc(baseName(k.scope))+'”.':'')+'</div></div>')
         +'<div class="vl-foot"><button class="vl-a" type="button" data-manage>'+I.key+'Manage link keys</button><span class="vl-apps">'+(t.kind==='file'?'Plays in a browser, VLC, Infuse, Kodi, MX Player and smart TVs':'Open in VLC, Infuse, Kodi, MPV or MX Player')+'</span></div>';
       m.body.innerHTML=h;
       const inp=m.body.querySelector('#vlUrl');inp.onclick=()=>inp.select();
       const cb=m.body.querySelector('#vlCopy');
-      cb.onclick=async()=>{const okc=await copyText(inp.value,inp);if(okc){cb.classList.add('ok');cb.innerHTML=I.check+'Copied';setTimeout(()=>{if(cb.isConnected){cb.classList.remove('ok');cb.innerHTML=I.copy+'Copy';}},1800);}else toast('Select the link and copy it');};
-      m.body.querySelectorAll('input[name=vlFmt]').forEach(r=>r.onchange=()=>{fmt.transcode=r.value==='tc';paint();});
+      // copying or opening a converted file link starts the conversion, so it's ready sooner
+      const prep=()=>{if(isConv&&fmt.c&&t.kind==='file'&&(!fmt.st||fmt.st.status==='not-started'))signFormat(k,t,true).then(()=>watch(k,t));};
+      cb.onclick=async()=>{if(!inp.value)return;const okc=await copyText(inp.value,inp);prep();if(okc){cb.classList.add('ok');cb.innerHTML=I.check+'Copied';setTimeout(()=>{if(cb.isConnected){cb.classList.remove('ok');cb.innerHTML=I.copy+'Copy';}},1800);}else toast('Select the link and copy it');};
+      const ob=m.body.querySelector('#vlOpen');if(ob)ob.addEventListener('click',prep);
+      const set=(k2,v)=>{fmt[k2]=v;rememberFormat({f:fmt.f,r:fmt.r,q:fmt.q,a:fmt.a});paint();};
+      const fs=m.body.querySelector('#vlFormat');if(fs)fs.onchange=()=>set('f',fs.value);
+      [['#vlRes','r'],['#vlQ','q'],['#vlAud','a']].forEach(([id,k2])=>{const el=m.body.querySelector(id);if(el)el.onchange=()=>set(k2,el.value);});
+      watch(k,t);
       const dl=m.body.querySelector('#vlDl');if(dl)dl.onchange=()=>{fmt.dl=dl.checked;paint();};
     }
     const what=m.body.querySelector('#vlWhat');if(what)what.onchange=()=>{ti=Number(what.value)||0;sel='';const sub=m.el.querySelector('.vl-ht p');if(sub){sub.textContent=targets[ti].label;sub.title=targets[ti].label;}paint();};
@@ -316,6 +376,10 @@ function manage(){
         +'<div class="vl-row"><div class="vl-f"><label for="vlpMax">Longest a key can work</label><select class="vl-sel" id="vlpMax">'+DAY_OPTS.map(([v,l])=>opt(v,l,pol.maxDays)).join('')+opt(0,'No limit (keys can be permanent)',pol.maxDays)+'</select></div>'
         +'<div class="vl-f"><label for="vlpDef">Default for new keys</label><select class="vl-sel" id="vlpDef">'+DAY_OPTS.map(([v,l])=>opt(v,l,pol.defaultDays)).join('')+opt(0,'Never expires',pol.defaultDays)+'</select></div></div>'
         +'<div style="margin-top:-6px;font-size:12px;color:var(--vl-m)">Lowering the limit also shortens keys that already run longer.</div>'
+        +'<label class="vl-tog"><span><b>Allow converted links</b><small>Links can be shared as MP4, WebM or MKV in a chosen resolution. Each video is converted once and kept for a while. Converting uses this computer’s CPU.</small></span><span class="vl-sw"><input type="checkbox" id="vlpConv"'+(pol.convert?' checked':'')+'><i></i></span></label>'
+        +(pol.convert?'<div class="vl-row"><div class="vl-f"><label for="vlpGB">Space for converted videos</label><select class="vl-sel" id="vlpGB">'+[10,25,50,100,250,500,1000].map(v=>opt(v,v>=1000?'1 TB':v+' GB',pol.convertCacheGB)).join('')+(![10,25,50,100,250,500,1000].includes(pol.convertCacheGB)?opt(pol.convertCacheGB,pol.convertCacheGB+' GB',pol.convertCacheGB):'')+'</select></div>'
+          +'<div class="vl-f"><label for="vlpKeep">Delete a converted video after</label><select class="vl-sel" id="vlpKeep">'+[[3,'3 days unused'],[7,'1 week unused'],[14,'2 weeks unused'],[30,'30 days unused'],[90,'90 days unused']].map(([v,l])=>opt(v,l,pol.convertKeepDays)).join('')+'</select></div></div>'
+          +'<div id="vlCopies"></div>':'')
         +'<div class="vl-sec"><h4>Everyone’s keys</h4></div>'
         +((d.all||[]).length?'<div class="vl-keys">'+d.all.map(k=>'<div class="vl-key'+(k.expired?' exp':'')+(k.scope?'':' all')+'"><div class="vl-kic">'+keyIcon(k)+'</div><div class="vl-km"><b>'+esc(k.username)+' · '+esc(k.label)+'</b><div class="s">'+esc(scopeText(k))+(k.scope?' <span style="opacity:.75">('+esc(k.scope)+')</span>':'')+'</div><div class="s">'+meta(k)+'</div></div><div class="vl-ka"><button class="vl-btn sm dan" type="button" data-rev="'+k.id+'">'+I.trash+'Revoke</button></div></div>').join('')+'</div>':'<div class="vl-empty">Nobody has a link key.</div>');
     }
@@ -336,8 +400,19 @@ function manage(){
       box.querySelector('#vlnName').focus();
     };
     if(admin){
-      const save=async()=>{try{await api('/api/config',{method:'POST',body:{videoLinks:{enabled:m.body.querySelector('#vlpOn').checked,users:m.body.querySelector('#vlpUsers').checked,maxDays:Number(m.body.querySelector('#vlpMax').value),defaultDays:Number(m.body.querySelector('#vlpDef').value)}}});toast('Saved',true);paint();}catch(e){toast(e.message);}};
-      ['#vlpOn','#vlpUsers','#vlpMax','#vlpDef'].forEach(s=>{const el=m.body.querySelector(s);if(el)el.onchange=save;});
+      const val=(s,f)=>{const el=m.body.querySelector(s);return el?f(el):undefined;};
+      const save=async()=>{try{await api('/api/config',{method:'POST',body:{videoLinks:{enabled:val('#vlpOn',e=>e.checked),users:val('#vlpUsers',e=>e.checked),maxDays:val('#vlpMax',e=>Number(e.value)),defaultDays:val('#vlpDef',e=>Number(e.value)),convert:val('#vlpConv',e=>e.checked),convertCacheGB:val('#vlpGB',e=>Number(e.value)),convertKeepDays:val('#vlpKeep',e=>Number(e.value))}}});S.conv=null;toast('Saved',true);paint();}catch(e){toast(e.message);}};
+      ['#vlpOn','#vlpUsers','#vlpMax','#vlpDef','#vlpConv','#vlpGB','#vlpKeep'].forEach(s=>{const el=m.body.querySelector(s);if(el)el.onchange=save;});
+      const cbox=m.body.querySelector('#vlCopies');
+      if(cbox)(async()=>{
+        let r;try{r=await api('/api/video/converted');}catch(_){return;}
+        if(!cbox.isConnected||!r.totals)return;
+        const T=r.totals,items=r.items||[];
+        const st=x=>x.status==='ready'?fmtBytes(x.bytes)+' · used '+relTime(x.lastUsed):x.status==='failed'?'failed: '+esc(x.error):x.status==='queued'?'waiting':x.status==='converting'?'converting '+Math.round(x.progress*100)+'%':esc(x.status);
+        cbox.innerHTML='<div style="font-size:12.5px;color:var(--vl-m);margin-bottom:6px"><b style="color:var(--vl-t)">Converted videos:</b> '+plural(T.files,'video')+', '+fmtBytes(T.bytes)+' of '+fmtBytes(T.limitBytes)+(T.converting?' · converting '+T.converting+(T.queued?', '+T.queued+' waiting':''):'')+'</div>'
+          +(items.length?'<div class="vl-copies">'+items.slice(0,50).map(x=>'<div class="vl-copy"><div class="tx"><b title="'+esc(x.rel)+'">'+esc(baseName(x.rel))+'</b><span>'+esc(x.label)+' · '+st(x)+'</span></div><button class="vl-btn sm dan" type="button" data-rmc="'+x.id+'">'+I.trash+'Remove</button></div>').join('')+'</div>':'');
+        cbox.querySelectorAll('[data-rmc]').forEach(b=>b.onclick=async()=>{try{await api('/api/video/converted/'+b.dataset.rmc,{method:'DELETE'});b.closest('.vl-copy').remove();toast('Removed. It’s converted again if its link is opened.',true);}catch(e){toast(e.message);}});
+      })();
     }
   };
   paint();

@@ -11,6 +11,7 @@
  *   /video/d/<key>/folder/<path…>/playlist.m3u8     every video in a folder and its sub-folders
  *                                                   (a whole show, or one season), for VLC, Kodi, Infuse…
  *   ?transcode=1   convert on the fly for players that can't open the original (not seekable)
+ *   ?c=<settings>  a converted version chosen when the link was shared (2.23; see link-convert.js)
  *   ?dl=1          ask the browser to save the file instead of playing it
  */
 const crypto = require('crypto');
@@ -30,11 +31,13 @@ function createVideoLinks (d) {
   const { store, fs, path } = d;
 
   function policy (c) {
-    const l = Object.assign({ enabled: true, maxDays: 30, defaultDays: 7, users: true }, ((c || d.readConfig()).videoLinks) || {});
+    const l = Object.assign({ enabled: true, maxDays: 30, defaultDays: 7, users: true, convert: true, convertCacheGB: 50, convertKeepDays: 14 }, ((c || d.readConfig()).videoLinks) || {});
     const maxDays = LINK_DAYS.includes(Number(l.maxDays)) ? Number(l.maxDays) : 30;
     let defaultDays = LINK_DAYS.includes(Number(l.defaultDays)) ? Number(l.defaultDays) : 7;
     if (maxDays && (!defaultDays || defaultDays > maxDays)) defaultDays = maxDays;
-    return { enabled: l.enabled !== false, maxDays, defaultDays, users: l.users !== false };
+    const gb = Math.round(Number(l.convertCacheGB)), days = Math.round(Number(l.convertKeepDays));
+    return { enabled: l.enabled !== false, maxDays, defaultDays, users: l.users !== false, convert: l.convert !== false,
+      convertCacheGB: gb >= 1 && gb <= 100000 ? gb : 50, convertKeepDays: days >= 1 && days <= 365 ? days : 14 };
   }
   // what an admin sent in Settings → the stored policy (unknown values keep the current ones)
   function nextPolicy (cur, inc) {
@@ -43,6 +46,9 @@ function createVideoLinks (d) {
     if (inc.users != null) next.users = !!inc.users;
     if (inc.maxDays != null && LINK_DAYS.includes(Number(inc.maxDays))) next.maxDays = Number(inc.maxDays);
     if (inc.defaultDays != null && LINK_DAYS.includes(Number(inc.defaultDays))) next.defaultDays = Number(inc.defaultDays);
+    if (inc.convert != null) next.convert = !!inc.convert;
+    if (inc.convertCacheGB != null) next.convertCacheGB = Number(inc.convertCacheGB);
+    if (inc.convertKeepDays != null) next.convertKeepDays = Number(inc.convertKeepDays);
     return policy({ videoLinks: next });
   }
   const canCreate = (me, pol) => !!me && pol.enabled && (me.role === 'admin' || pol.users);
@@ -124,6 +130,15 @@ function createVideoLinks (d) {
     return out;
   }
 
+  async function prepareNext (rel, s) {
+    const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+    const l = await listFolder(dir);
+    if (!l) return;
+    const vids = l.files.filter(n => isVideo(n) && !SAMPLE_FILE.test(n)).sort(natural);
+    const i = vids.indexOf(rel.split('/').pop());
+    if (i >= 0 && vids[i + 1]) await d.convert.ensure((dir ? dir + '/' : '') + vids[i + 1], s, 'next');
+  }
+
   /* ---------- the public link ---------- */
   const enc = rel => rel.split('/').map(s => encodeURIComponent(s)).join('/');
   function dispo (type, name) {
@@ -165,10 +180,23 @@ function createVideoLinks (d) {
     res.setHeader('X-Robots-Tag', 'noindex');
     const counts = req.method === 'GET' && !(req.headers.range && !/^bytes=0-/.test(req.headers.range));
 
+    // a converted version chosen when the link was shared
+    let conv = null;
+    if (q.get('c')) {
+      if (!d.convert || !pol.convert) return plain(403, 'Converted links are turned off on this server. Ask for a link to the original file.');
+      conv = d.convert.parse(k.id, q.get('c'));
+      if (!conv) return plain(400, 'This link’s format settings aren’t valid. Ask for a new link.');
+      if (!d.convert.formatOk(conv.f)) return plain(503, 'This server can’t make that format any more. Ask for a new link.');
+    }
+
     if (m[2] === 'f') {
       const name = segs[segs.length - 1] || '';
       if (!rel || !(isVideo(name) || isSub(name))) return plain(404, 'Only videos and subtitles can be opened with a direct link.');
       if (counts) { try { store.videoKeys.used(k.id, d.clientIp(req)); } catch (_) {} }
+      if (conv && isVideo(name)) {
+        prepareNext(rel, conv).catch(() => {});   // a show: the next episode is converted while this one plays
+        return d.convert.serve(rel, conv, req, res, fname => dispo(q.get('dl') === '1' ? 'attachment' : 'inline', fname));
+      }
       res.setHeader('Content-Disposition', dispo(q.get('dl') === '1' ? 'attachment' : 'inline', name));
       res.setHeader('Cache-Control', 'no-store');
       return d.webdavStream(rel, req, res, { forceDirect: q.get('transcode') !== '1' || isSub(name) });
@@ -181,7 +209,7 @@ function createVideoLinks (d) {
     if (list == null) return plain(404, 'That folder isn’t there any more.');
     if (counts) { try { store.videoKeys.used(k.id, d.clientIp(req)); } catch (_) {} }
     const base = d.requestBaseUrl(req) + '/video/d/' + k.key + '/f/';
-    const extra = q.get('transcode') === '1' ? '?transcode=1' : '';
+    const extra = conv ? '?c=' + encodeURIComponent(q.get('c')) : q.get('transcode') === '1' ? '?transcode=1' : '';
     const title = (rel.split('/').pop() || 'Videos').replace(/[\r\n]+/g, ' ');
     const lines = ['#EXTM3U', '#PLAYLIST:' + title];
     for (const r of list) {
@@ -219,6 +247,43 @@ function createVideoLinks (d) {
       const k = { id: crypto.randomBytes(8).toString('hex'), username: me.username, label, key: 'vl_' + crypto.randomBytes(24).toString('hex'), scope, scopeKind, created: Date.now(), expires: e.expires };
       store.videoKeys.create(k);
       return send(200, { ok: true, key: keyOut(store.videoKeys.byId(k.id), true) });
+    }
+    if (p === '/api/video/convert/options' && req.method === 'GET') {
+      const pol = policy();
+      return send(200, Object.assign({ enabled: !!d.convert && pol.convert }, d.convert ? d.convert.options() : { formats: [] }));
+    }
+    const cm = p.match(/^\/api\/video\/keys\/([a-f0-9]{16})\/convert$/);
+    if (cm && (req.method === 'POST' || req.method === 'GET')) {
+      const k = store.videoKeys.byId(cm[1]);
+      if (!k || String(k.username).toLowerCase() !== String(me.username).toLowerCase()) return send(404, { message: 'Key not found' });
+      const pol = policy();
+      if (!d.convert || !pol.convert) return send(400, { message: 'Converting links is turned off on this server.' });
+      const b = req.method === 'POST' ? await body() : { path: u.searchParams.get('path'), c: u.searchParams.get('c') };
+      const rel = cleanRel(b.path || '');
+      if (rel == null || !inScope(k, rel)) return send(400, { message: 'That key doesn’t cover this.' });
+      let s;
+      if (b.c) { s = d.convert.parse(k.id, b.c); if (!s) return send(400, { message: 'Not a valid format code' }); }
+      else { s = d.convert.normalize(b.settings || {}); if (!d.convert.formatOk(s.f)) return send(400, { message: 'This server can’t make that format.' }); }
+      const c = d.convert.sign(k.id, s);
+      const out = { ok: true, c, label: d.convert.describe(s), settings: s };
+      const isFile = !!rel && isVideo(rel.split('/').pop());
+      if (isFile) {
+        try {
+          const e = b.prepare ? await d.convert.ensure(rel, s, 'prepare') : await d.convert.find(rel, s);
+          out.status = d.convert.statusOf(e) || { status: 'not-started' };
+          out.fileName = d.convert.outName(rel, s);
+        } catch (err) { return send(err.status || 400, { message: err.message }); }
+      }
+      return send(200, out);
+    }
+    if (p === '/api/video/converted' && req.method === 'GET') {
+      if (me.role !== 'admin') return send(403, { message: 'Admins only' });
+      return send(200, { enabled: !!d.convert, totals: d.convert ? d.convert.totals() : null, items: d.convert ? d.convert.list() : [] });
+    }
+    const dm = p.match(/^\/api\/video\/converted\/([a-f0-9]{24})$/);
+    if (dm && req.method === 'DELETE') {
+      if (me.role !== 'admin') return send(403, { message: 'Admins only' });
+      return send(d.convert && d.convert.remove(dm[1]) ? 200 : 404, { ok: true });
     }
     const m = p.match(/^\/api\/video\/keys\/([a-f0-9]{16})$/);
     if (m) {
