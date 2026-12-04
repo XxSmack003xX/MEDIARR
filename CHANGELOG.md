@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.22.2
+
+### Fixed
+
+- **Library Intelligence could show no missing movies, so no movie Repair buttons.** It read Radarr's whole movie list with a 20-second limit, and a slow or unexpected answer looked like "nothing missing", while episodes from Sonarr still showed. Now it waits up to 2 minutes, also reads Radarr and Sonarr when they answer in pages, and if it still can't read one, it says so ("Couldn't read Radarr: …") instead of looking healthy. Automation's **Run repair** reports the same problem instead of "0 missing movies".
+- **Two menu entries called "Library health".** The 2.20 scanner for files Plex can't play is now called **Unplayable media** (🎞️ on phones), so **Library health** is again only the page with missing movies and episodes and their **Repair** buttons. Unplayable media links there. **Plex maintenance** is 🧰 on phones, so it no longer shares Automation's 🛠️.
+
 ## 2.22.1
 
 ### Fixed

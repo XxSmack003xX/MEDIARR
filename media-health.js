@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Library health (v2.20): finds movies and episodes that Plex has no video details for
+ * Unplayable media (v2.20; was called Library health): finds movies and episodes that Plex has no video details for
  * (Plex shows "Resolution: None" — the file is gone, unreadable, empty or never analysed),
  * lists them, and repairs them:
  *
@@ -258,7 +258,7 @@ function createMediaHealth (d) {
       d.log('library health: ' + counts.movies + ' movies and ' + counts.episodes + ' episodes checked, ' + items.length + ' without video details');
       if (newOnes.length && d.notify) {
         const mv = newOnes.filter(x => x.kind === 'movie').length, ep = newOnes.length - mv;
-        d.notify('jobs', '🩺 Library health', 'Found ' + [mv ? mv + ' movie' + (mv === 1 ? '' : 's') : '', ep ? ep + ' episode' + (ep === 1 ? '' : 's') : ''].filter(Boolean).join(' and ') + ' that Plex has no video details for. See Library health in MEDIARR.', 'warn');
+        d.notify('jobs', '🎞️ Unplayable media', 'Found ' + [mv ? mv + ' movie' + (mv === 1 ? '' : 's') : '', ep ? ep + ' episode' + (ep === 1 ? '' : 's') : ''].filter(Boolean).join(' and ') + ' that Plex has no video details for. See Library health in MEDIARR.', 'warn');
       }
       if (cfg().autoRepair) { const ids = items.filter(x => !x.ignored && !x.repair).map(x => x.id); if (ids.length) queueRepair(ids, 'automatic'); }
       return st.scan;
@@ -518,7 +518,7 @@ function createMediaHealth (d) {
     const body = async () => { try { return JSON.parse(await d.readBody(req) || '{}') || {}; } catch (_) { return {}; } };
     if (p === '/api/admin/health' && req.method === 'GET') return send(200, status()), true;
     if (p === '/api/admin/health/export.csv' && req.method === 'GET') {
-      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="mediarr-library-health-' + new Date().toISOString().slice(0, 10) + '.csv"', 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="mediarr-unplayable-media-' + new Date().toISOString().slice(0, 10) + '.csv"', 'Cache-Control': 'no-store' });
       res.end(csv()); return true;
     }
     if (p === '/api/admin/health/scan' && req.method === 'POST') {

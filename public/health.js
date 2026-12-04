@@ -1,5 +1,6 @@
 /*
- * MEDIARR Library health (v2.20) — admin page on the desktop and phone sites.
+ * MEDIARR Unplayable media (v2.20, called Library health until 2.22.2) — admin page on the desktop and phone sites.
+ * ("Library health" in the menu is the older hub page for missing movies and episodes.)
  * Lists movies and episodes Plex has no video details for ("Resolution: None") and repairs them:
  * Plex analyses the file again, or Radarr/Sonarr replace it. Talks to /api/admin/health.
  *   MediarrHealth.open()
@@ -108,7 +109,7 @@ function open(){
   if(cur&&cur.el.isConnected)return cur;
   if(!cssDone){const s=document.createElement('style');s.id='lhStyle';s.textContent=CSS;document.head.appendChild(s);cssDone=true;}
   const back=document.createElement('div');back.className='lh-back';back.id='libraryHealth';
-  back.innerHTML='<div class="lh" role="dialog" aria-modal="true" aria-label="Library health"><div class="lh-head"><div class="lh-ic">'+I.pulse+'</div><div><h3>Library health</h3><p>Movies and episodes Plex has no video details for, and their repair</p></div><button class="lh-x" type="button" aria-label="Close">'+I.x+'</button></div><div class="lh-body"><div class="lh-empty"><span class="lh-spin"></span>Loading…</div></div></div>';
+  back.innerHTML='<div class="lh" role="dialog" aria-modal="true" aria-label="Unplayable media"><div class="lh-head"><div class="lh-ic">'+I.pulse+'</div><div><h3>Unplayable media</h3><p>Movies and episodes Plex has no video details for, and their repair</p></div><button class="lh-x" type="button" aria-label="Close">'+I.x+'</button></div><div class="lh-body"><div class="lh-empty"><span class="lh-spin"></span>Loading…</div></div></div>';
   const host=[...document.querySelectorAll('.modal.show')].pop()||document.body;
   host.appendChild(back);
   const V={el:back,body:back.querySelector('.lh-body'),data:null,filter:'all',q:'',sel:new Set(),openRow:new Set(),timer:0,sure:''};
@@ -149,7 +150,8 @@ function paint(V){
   if(!d){V.body.innerHTML='<div class="lh-note">'+I.warn+'<div>'+esc(V.err||'Couldn’t load')+'</div></div>';return;}
   const focus=document.activeElement&&document.activeElement.classList.contains('lh-q');
   let h='';
-  if(!d.ready){V.body.innerHTML='<div class="lh-note">'+I.warn+'<div><b>Connect Plex first.</b> Library health reads your Plex libraries. Add the Plex address and token in Settings → Plex, then come back.</div></div>';return;}
+  if(!d.ready){V.body.innerHTML='<div class="lh-note">'+I.warn+'<div><b>Connect Plex first.</b> This page reads your Plex libraries. Add the Plex address and token in Settings → Plex, then come back.</div></div>';return;}
+  h+='<div class="lh-note" style="border-color:var(--l);background:var(--p)">'+I.wrench+'<div style="flex:1">This page is for files Plex can’t play. <b>Movies and episodes with no file at all</b> (missing in Radarr or Sonarr) are repaired from <b>Library health</b>.</div><button class="lh-btn sm" data-act="missing">Open Library health</button></div>';
   if(!d.radarr&&!d.sonarr)h+='<div class="lh-note">'+I.warn+'<div><b>Radarr and Sonarr aren’t connected</b>, so MEDIARR can find dead items and ask Plex to re-read them, but can’t download replacements.</div></div>';
   // scan card
   const sc=d.scan||{};
@@ -202,6 +204,7 @@ function settingsHtml(d){
 }
 function wire(V){
   const B=V.body,d=V.data;
+  B.querySelectorAll('[data-act="missing"]').forEach(b=>b.onclick=()=>{V.close();if(window.MEDIARR2)window.MEDIARR2.open('library');});
   B.querySelectorAll('[data-act="scan"]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/admin/health/scan',{});}catch(e){alert(e.message);}load(V);});
   B.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{V.filter=b.dataset.f;V.sure='';paint(V);});
   const q=B.querySelector('.lh-q');if(q)q.oninput=()=>{V.q=q.value;paint(V);};
@@ -225,7 +228,7 @@ function install(){
   if(PHONE){
     const mon=document.getElementById('mMonitor');
     if(mon&&!document.getElementById('mLibHealth')){
-      const b=document.createElement('button');b.id='mLibHealth';b.type='button';b.className=mon.className;b.textContent='🩺 Library health';b.style.display=mon.style.display;
+      const b=document.createElement('button');b.id='mLibHealth';b.type='button';b.className=mon.className;b.textContent='🎞️ Unplayable media';b.style.display=mon.style.display;
       mon.after(b);
       b.onclick=()=>{try{const m=document.getElementById('menu');const oc=m&&window.bootstrap&&bootstrap.Offcanvas.getInstance(m);if(oc)oc.hide();}catch(_){}open();};
       new MutationObserver(()=>{b.style.display=mon.style.display;}).observe(mon,{attributes:true,attributeFilter:['style']});
@@ -233,8 +236,8 @@ function install(){
   }else{
     const mon=document.getElementById('openMonitor');
     if(mon&&!document.getElementById('openLibHealth')){
-      const b=document.createElement('div');b.className='settings-btn';b.id='openLibHealth';b.title='Find movies and episodes Plex can’t play, and repair them';b.style.display=mon.style.display;
-      b.innerHTML=I.pulse.replace('width="18" height="18"','width="16" height="16"')+' Library health';
+      const b=document.createElement('div');b.className='settings-btn';b.id='openLibHealth';b.title='Movies and episodes Plex shows Resolution: None for, and their repair';b.style.display=mon.style.display;
+      b.innerHTML=I.pulse.replace('width="18" height="18"','width="16" height="16"')+' Unplayable media';
       mon.after(b);b.onclick=open;
       new MutationObserver(()=>{b.style.display=mon.style.display;}).observe(mon,{attributes:true,attributeFilter:['style']});
     }

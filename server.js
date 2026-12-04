@@ -6263,9 +6263,32 @@ async function spotifyRoute (sub, method, b, me, req, u) {
 // no longer re-downloads the whole library on every keystroke.
 const V2_LIST_TTL_MS = 90 * 1000;
 function v2ArrList (svc, pathName) {
-  return memo('arrlist:' + svc + ':' + pathName, V2_LIST_TTL_MS,
-    // A failed read yields an empty list flagged ok:false so it is not cached.
-    () => arrJson(svc, '/api/v3/' + pathName).then(x => Array.isArray(x) ? x : Object.assign([], { ok: false })));
+  return memo('arrlist:' + svc + ':' + pathName, V2_LIST_TTL_MS, async () => {
+    // A failed read yields an empty list flagged ok:false (with the reason) so it is not cached and the hub can say so.
+    // Whole-library lists can be slow on big Radarr/Sonarr installs, so this read gets more time than usual,
+    // and a paged answer ({records:[…]}) is accepted as well as a plain array.
+    const fail = why => Object.assign([], { ok: false, error: why });
+    const cfg = readConfig()[svc] || {};
+    if (!cfg.url || !cfg.apiKey) return Object.assign([], { ok: false, error: '', off: true });
+    const get = async sub => {
+      const up = await upstream(normUrl(cfg.url) + sub, { headers: { 'X-Api-Key': cfg.apiKey, Accept: 'application/json' }, timeout: 120000 });
+      if (up.status >= 400) throw new Error('answered HTTP ' + up.status);
+      return JSON.parse(up.body.toString('utf8'));
+    };
+    try {
+      const first = unwrapArrList(await get('/api/v3/' + pathName));
+      if (!first.items) return fail('gave an answer MEDIARR doesn’t understand');
+      const all = first.items.slice();
+      if (first.paged) for (let page = 2; all.length < (first.total || 0) && page <= 200; page++) {
+        const u = unwrapArrList(await get('/api/v3/' + pathName + '?page=' + page + '&pageSize=' + (first.items.length || 100)));
+        if (!u.items || !u.items.length) break;
+        all.push.apply(all, u.items);
+      }
+      return all;
+    } catch (e) {
+      return fail(/timed? ?out|ETIMEDOUT|aborted/i.test(e.message) ? 'took longer than 2 minutes to answer' : e.message || 'didn’t answer');
+    }
+  });
 }
 function v2MovieState (m) {
   const has=!!(m.hasFile || Number(m.sizeOnDisk)>0 || m.movieFile);
@@ -6302,7 +6325,9 @@ async function v2Intelligence (me) {
     summary:{movies:M.length,series:S.length,missingMovies:missingMovies.length,missingEpisodes:Number(missing.episodes)||missingSeries.reduce((n,x)=>n+x.missing,0),problems:problems.length,activeDownloads:Number(activity.summary&&activity.summary.active)||0,plexStreams:Number(streams.count)||0,storageBytes:storage.totalBytes},
     storage, problems, movies:M, series:S, requests:adds, continueWatching:progress,
     pipeline:{activity:activity.summary||{},recent:(activity.recent||[]).slice(0,30),requests:adds.slice(0,30)},
-    services:healthState.services||{}
+    services:healthState.services||{},
+    // could Radarr/Sonarr be read? (an unreadable list would otherwise look like "nothing missing")
+    sources:{ radarr:movies.ok===false&&!movies.off?{ok:false,error:movies.error||'didn’t answer'}:{ok:!movies.off,count:movies.length}, sonarr:series.ok===false&&!series.off?{ok:false,error:series.error||'didn’t answer'}:{ok:!series.off,count:series.length} }
   };
 }
 async function v2UniversalSearch (q) {
@@ -6344,6 +6369,7 @@ async function v2AutomationRun (modeOverride) {
   const [movies,miss]=await Promise.all([v2ArrList('radarr','movie'),fastMissingScan().catch(()=>({ok:false,series:[],episodes:0}))]);
   const missingMovies=movies.map(v2MovieState).filter(x=>x.state==='missing');
   const result={at:Date.now(),mode,missingMovies:missingMovies.length,missingEpisodes:Number(miss.episodes)||0,actions:[]};
+  if(movies.ok===false&&!movies.off)result.radarrError='Couldn’t read Radarr: it '+(movies.error||'didn’t answer');
   if(mode==='repair'){
     if(cfg.searchMissingMovies!==false)for(const x of missingMovies.slice(0,25)){const r=await arrCommand('radarr',{name:'MoviesSearch',movieIds:[Number(x.id)]});result.actions.push({service:'radarr',title:x.title,ok:r.ok,action:'search'});}
     if(cfg.searchMissingEpisodes!==false)for(const x of (miss.series||[]).slice(0,25)){const r=await v2Repair({service:'sonarr',id:x.id});result.actions.push({service:'sonarr',title:x.title,ok:r.ok,action:'search missing episodes'});}
