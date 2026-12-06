@@ -36,6 +36,7 @@ const CSS=`
 }
 .pc-back{position:fixed;inset:0;z-index:9400;display:flex;justify-content:center;align-items:flex-start;padding:4vh 16px 24px;overflow-y:auto;background:rgba(6,6,10,.62);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);font-size:14px;line-height:1.45;color:var(--t);animation:pcFade .18s ease;text-align:left}
 .pc-back *{box-sizing:border-box}
+.pc-back{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 @keyframes pcFade{from{opacity:0}}@keyframes pcRise{from{opacity:0;transform:translateY(14px)}}@keyframes pcSpin{to{transform:rotate(360deg)}}@keyframes pcSlide{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
 .pc{width:100%;max-width:1080px;background:var(--bg);border:1px solid var(--l);border-radius:20px;box-shadow:0 30px 80px -20px rgba(0,0,0,.6);animation:pcRise .24s cubic-bezier(.2,.8,.3,1);overflow:hidden}
 .pc-head{display:flex;align-items:center;gap:14px;padding:18px 20px;border-bottom:1px solid var(--l);background:radial-gradient(120% 160% at 0 0,color-mix(in srgb,var(--a) 14%,transparent),transparent 60%)}
@@ -110,7 +111,7 @@ details.pc-sub{margin-top:6px}details.pc-sub>summary{cursor:pointer;color:var(--
 .pc-busy .pc-row{justify-content:space-between}
 @media (max-width:760px){
   .pc-pick{padding:0;align-items:stretch}.pc-pick .box{max-width:none;max-height:none;height:100%;border-radius:0;border:0}
-  .pc-back{padding:0;align-items:stretch}.pc{border-radius:0;border:0;min-height:100%}
+  .pc-back{padding:0;align-items:flex-start}.pc{border-radius:0;border:0;min-height:100%;flex:none}
   .pc-head{padding:14px}.pc-body{padding:14px 12px 28px;gap:12px}.pc-card{padding:14px 12px}
   .pc-db{grid-template-columns:1fr;gap:12px}.pc-ring{width:150px;height:150px}.pc-verdict,.pc-lead{text-align:center}
   .pc-tiles{grid-template-columns:repeat(2,1fr)}
