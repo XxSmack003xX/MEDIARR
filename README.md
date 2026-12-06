@@ -2,6 +2,11 @@
 
 # MEDIARR
 
+## MEDIARR 2.25
+
+- **Zipped Radarr & Sonarr backups**: one click (or every night or week) has Radarr, Sonarr and Lidarr each make a fresh backup, and MEDIARR packs them into one ZIP you can download, keep and copy to another drive.
+- **Defragment their databases**, measured before and after when MEDIARR can read their data folders. See [Radarr & Sonarr maintenance](#radarr--sonarr-maintenance).
+
 ## MEDIARR 2.24
 
 - **Watch history**, like Tautulli: every play from Plex, MEDIARR's player and direct links is saved in MEDIARR's database, with the person, title, when, how long, how far, whether it was direct play, direct stream or a transcode, the IP address and the device. See [Watch history](#watch-history).
@@ -238,7 +243,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.24.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.25.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -257,7 +262,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.24.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.25.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -300,6 +305,7 @@ This README is written against the **v2.24.0 source in this repository**. Featur
 - [Unplayable media](#unplayable-media)
 - [Plex maintenance](#plex-maintenance)
 - [Watch history](#watch-history)
+- [Radarr & Sonarr maintenance](#radarr--sonarr-maintenance)
 - [Favorites and automation](#favorites-and-automation)
 - [RSS auto-add](#rss-auto-add)
 - [Notifications](#notifications)
@@ -1903,6 +1909,40 @@ A play that's paused, buffers or is picked up again within 10 minutes continues 
 
 API (admins): `GET /api/history` (filters `user`, `type`, `decision`, `source`, `q`, `from`, `to`, `limit`, `offset`; includes `now`), `/api/history/stats`, `/api/history/users`, `/api/history/export.csv`, `GET|DELETE /api/history/<id>`, `POST /api/history/settings`, `/api/history/purge`, `/api/history/import-plex`.
 
+## Radarr & Sonarr maintenance
+
+**Menu → Radarr & Sonarr maintenance** (after Plex maintenance; phone: **🗄️**) backs up Radarr, Sonarr and Lidarr and defragments their databases. It's for admins, and works with the apps connected in Settings.
+
+### Backups
+
+**Back up Radarr & Sonarr** asks each connected app to make a fresh backup with its own Backup command (the same as System → Backup → Backup Now), downloads it, and packs them into one compressed ZIP:
+
+```
+mediarr-arr-backup_2026-12-06_210000.zip
+├── radarr/radarr_backup_v5.16.3.9541_….zip   ← Radarr's own backup, unchanged
+├── sonarr/sonarr_backup_v4.0.12.2823_….zip
+├── lidarr/…
+├── manifest.json                              ← versions, sizes and SHA-256 of each
+└── README.txt                                 ← how to restore
+```
+
+To restore an app: unzip, then in the app go to **System → Backup → Restore Backup** and pick its file. If one app fails (unreachable, out of space), the others are still backed up and the page says why.
+
+- **Back up automatically**: every night or every week, at night (3–6 am), with a notification each time.
+- **Keep** the newest 3 to 60 backups (default 10).
+- **Also copy each backup to** another folder, such as a second drive or a network share mounted into MEDIARR (**Browse…** to pick it).
+- **Remove the copy left in each app** after downloading (the apps keep manual backups indefinitely).
+
+Backups are saved in `arr-backups/` in MEDIARR's data folder, and can be downloaded or deleted from the page.
+
+### Defragmenting
+
+**Defragment** asks the app to run its **Housekeeping** task, which cleans out old data and then compacts its database (SQLite `VACUUM`): the database is rewritten in order and empty space is dropped, so lists, searches and activity pages get quicker. The app does this itself, so nothing writes to its database from outside. Radarr and Sonarr already run Housekeeping once a day; **Defragment** does it now, for example after removing a lot of movies, shows or history. By default the app is backed up first (kept apart, the newest 3). Apps that use PostgreSQL are skipped: PostgreSQL has its own maintenance.
+
+**Optional: measuring.** If MEDIARR can read an app's data folder (the one with `radarr.db` and `config.xml`; in Docker, mount it into MEDIARR, read-only is enough), the page shows the database's size, empty space and how much is out of order, measured before and after defragmenting (e.g. *radarr.db: fragmentation 64% → 0%, size 412 MB → 380 MB*), and **Check for damage** runs SQLite's integrity check. **Find data folder…** opens a folder picker that marks the right folder; common locations are found by themselves.
+
+API (admins): `GET /api/admin/arrcare`; `POST /api/admin/arrcare/backup` (`{apps}` optional), `/defrag` (`{app, backupFirst}`), `/measure`, `/integrity`, `/settings`; `GET|DELETE /api/admin/arrcare/backups/<name>`.
+
 ## Calendar, health, and activity
 
 ### Upcoming calendar
@@ -2567,6 +2607,7 @@ MEDIARR/
 │   ├── vlinks.js                # Direct movie and TV links: share window and key manager
 │   ├── playback.js              # Playback engine: direct play, converted stream or live conversion, with fallbacks
 │   ├── health.js                # Unplayable media page: dead movies and episodes, and their repair
+│   ├── arrcare.js               # Radarr & Sonarr maintenance page: backups and defragmenting
 │   ├── history.js               # Watch history page: watching now, overview, history, CSV, settings
 │   ├── plexcare.js              # Plex maintenance page: database health, optimize, cleanups, settings
 │   └── mobile.html              # Mobile application
@@ -2592,6 +2633,7 @@ MEDIARR/
 ├── notify-media.js              # Media cards for notifications: artwork, details and links per service
 ├── media-index.js               # Keyframe index of MKV files, for exact converted streams
 ├── media-health.js              # Unplayable media: finds items Plex has no video details for, repairs them via Plex/Radarr/Sonarr
+├── arr-maintenance.js           # Radarr/Sonarr/Lidarr: zipped backups (built-in ZIP writer), defragmenting via Housekeeping
 ├── watch-history.js             # Watch history: plays from Plex, MEDIARR's player and direct links, with stream type, IP and device
 ├── link-convert.js              # Converted direct links: MP4/WebM/MKV conversions, cached, streamed while converting
 ├── plex-maintenance.js          # Plex maintenance: database fragmentation (read-only), optimize, cleanups, performance settings

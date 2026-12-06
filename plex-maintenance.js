@@ -216,10 +216,12 @@ function rootsOf () {
   if (process.platform === 'win32') { const out = []; for (const l of 'CDEFGHIJKLMNOPQRSTUVWXYZ') { try { if (fs.statSync(l + ':\\').isDirectory()) out.push(l + ':\\'); } catch (_) {} } return out; }
   return ['/'];
 }
-function browse (dir) {
+function browse (dir, want) {
+  want = /^(radarr|sonarr|lidarr)\.db$/.test(String(want || '')) ? String(want) : '';
+  const has = p => { if (!want) return false; try { return fs.statSync(path.join(p, want)).isFile() || fs.statSync(path.join(p, 'config', want)).isFile(); } catch (_) { try { return fs.statSync(path.join(p, 'config', want)).isFile(); } catch (_) { return false; } } };
   const roots = rootsOf();
   let p = String(dir || '').trim().replace(/^~(?=$|[\\/])/, os.homedir());
-  if (!p) return { path: '', parent: null, dirs: roots.map(r => ({ name: r, path: r, plex: !!resolveDb(r) })), roots };
+  if (!p) return { path: '', parent: null, dirs: roots.map(r => ({ name: r, path: r, plex: want ? has(r) : !!resolveDb(r) })), roots };
   p = path.resolve(p);
   let st; try { st = fs.statSync(p); } catch (_) { const e = new Error('That folder doesn’t exist (here, where MEDIARR runs)'); e.status = 404; throw e; }
   if (!st.isDirectory()) p = path.dirname(p);
@@ -231,11 +233,11 @@ function browse (dir) {
     if (!isDir && e.isSymbolicLink()) { try { isDir = fs.statSync(path.join(p, e.name)).isDirectory(); } catch (_) {} }
     if (!isDir) continue;
     const full = path.join(p, e.name);
-    dirs.push({ name: e.name, path: full, hidden: e.name.startsWith('.') || e.name.startsWith('$'), plex: e.name === 'Plex Media Server' || /plex/i.test(e.name) ? !!resolveDb(full) : false });
+    dirs.push({ name: e.name, path: full, hidden: e.name.startsWith('.') || e.name.startsWith('$'), plex: want ? has(full) : (e.name === 'Plex Media Server' || /plex/i.test(e.name) ? !!resolveDb(full) : false) });
   }
   dirs.sort((a, b) => (b.plex - a.plex) || (a.hidden - b.hidden) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
   const parent = path.dirname(p) === p ? null : path.dirname(p);
-  const here = resolveDb(p);
+  const here = want ? (has(p) ? { db: path.join(p, want), root: p } : null) : resolveDb(p);
   return { path: p, parent, dirs: dirs.slice(0, 2000), more: dirs.length > 2000, roots, plex: here ? { db: here.db, root: here.root } : null };
 }
 function machineIdOf (root) {
@@ -490,8 +492,9 @@ function createPlexCare (d) {
       if (p === '/api/admin/plexcare/browse' && req.method === 'GET') {
         let want = u.searchParams.get('path') || '';
         if (!want && process.platform !== 'win32') want = '/';
-        const r = browse(want);
-        r.shortcuts = [...new Set(candidates().map(c => { const x = resolveDb(c); return x ? x.root : ''; }).filter(Boolean))];
+        const wantDb = u.searchParams.get('want') || '';
+        const r = browse(want, wantDb);
+        r.shortcuts = wantDb ? [] : [...new Set(candidates().map(c => { const x = resolveDb(c); return x ? x.root : ''; }).filter(Boolean))];
         return d.sendJSON(res, 200, r);
       }
       if (req.method !== 'POST') return false;
