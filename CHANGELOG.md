@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.24.0
+
+### Watch history
+
+- **Every play is recorded**, like Tautulli, in MEDIARR's database (`mediarr.db`, table `watch_history`; database schema 7): who, what (movie, episode, track), when it started and stopped, time watched and paused, progress (85% counts as watched), and **how it was played**: direct play, direct stream or transcode, with the source (resolution, codecs, bitrate) and what it was converted to (codecs, size, hardware). A play that transcoded at any point counts as a transcode. Also the **IP address**, local network or remote, the public IP, bandwidth, and the **device**, app and platform.
+- **Sources:** Plex (its live sessions, read every 10 seconds), MEDIARR's player (it now reports whether it's direct, remuxing, converting the sound or transcoding, and keeps reporting while paused) including watch parties, and direct links (whose link, the IP and player that opened it).
+- A play picked up again within 10 minutes continues the same entry; plays under 30 seconds aren't kept; plays running during a restart are closed where they were last seen.
+- **Menu → Watch history** (admins; phone: 📜): **Watching now**, an **overview** for today, 7, 30, 90 days or all time (plays, time watched, people, share transcoded, plays per day, direct play / direct stream / transcode split, most watched, most active, devices), and the **history** with filters, search (title, person, device, IP), details for each play and delete. **Download as CSV**, **Bring in Plex's history** (Plex's own record of plays, without IPs or stream details), and settings: sources, minimum length, watched threshold, how long to keep history, clear all.
+- API: `/api/history` and `/api/history/{stats,users,export.csv,<id>,settings,purge,import-plex}`. `MEDIARR_HISTORY_POLL_MS` sets how often Plex is read.
+
 ## 2.23.0
 
 ### Converted direct links

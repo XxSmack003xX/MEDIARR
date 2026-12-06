@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.24
+
+- **Watch history**, like Tautulli: every play from Plex, MEDIARR's player and direct links is saved in MEDIARR's database, with the person, title, when, how long, how far, whether it was direct play, direct stream or a transcode, the IP address and the device. See [Watch history](#watch-history).
+
 ## MEDIARR 2.23
 
 - **Converted direct links**: share a movie or episode as MP4 (H.264, H.265 or AV1), WebM (VP9) or MKV with every track, in the resolution, quality and audio you choose. It plays straight away and becomes seekable and downloadable once converted. See [Direct movie and TV links](#direct-movie-and-tv-links).
@@ -234,7 +238,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.23.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.24.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -253,7 +257,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.23.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.24.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -295,6 +299,7 @@ This README is written against the **v2.23.0 source in this repository**. Featur
 - [Resource Monitor](#resource-monitor)
 - [Unplayable media](#unplayable-media)
 - [Plex maintenance](#plex-maintenance)
+- [Watch history](#watch-history)
 - [Favorites and automation](#favorites-and-automation)
 - [RSS auto-add](#rss-auto-add)
 - [Notifications](#notifications)
@@ -1868,6 +1873,36 @@ Only settings your Plex version has are shown, with Plex's own wording and choic
 - **Automatic optimize**: weekly or monthly, at night (3–6 am). If the data folder is reachable it measures first and only optimizes when the database is fragmented over your threshold (10–30%); optionally only when nobody is watching. It's paused if the last damage check found problems.
 - **History** of everything done, by whom.
 
+## Watch history
+
+**Menu → Watch history** (after Plex maintenance; phone: **📜 Watch history**) keeps a record of every play, like Tautulli. It's for admins.
+
+**What's recorded.** Each play is saved in MEDIARR's database (`mediarr.db`, table `watch_history`) with:
+
+- **who** watched and **what** (movie, episode with show and season/episode number, or music track), the library and year;
+- **when** it started and stopped, **how long** was watched, time paused, and **how far** (a play that reaches 85% counts as watched);
+- **how it was played**: **direct play** (the file as it is), **direct stream** (only the container or the sound changed) or **transcode** (the video converted), with what the source was (e.g. 4K HEVC, 5.1 E-AC3, 20 Mbps) and what it was converted to (e.g. H.264 1080p, hardware); a play that transcoded at any point counts as a transcode;
+- the **IP address**, whether it was on your **local network or remote**, the public IP, and bandwidth;
+- the **device** (e.g. "Living Room TV"), the **app** (e.g. Plex for Roku) and the **platform**.
+
+**Where plays come from.**
+
+| Source | How |
+| --- | --- |
+| **Plex** | Plex's live sessions, read every 10 seconds. Works for every Plex app and user. |
+| **MEDIARR's player** | The player reports how it's playing (direct, remux, audio converted or transcoding), including watch parties. Device is the browser and system, e.g. "Safari on iPhone". |
+| **Direct links** | Whose link it is, and the IP and player that opened it (e.g. VLC). Converted links count as transcodes. |
+
+A play that's paused, buffers or is picked up again within 10 minutes continues the same entry. Plays shorter than 30 seconds aren't kept. If MEDIARR restarts during a play, the play is closed where it was last seen.
+
+**The page.** **Watching now** shows what's playing, with progress, paused or playing, the stream type, device and IP. **Overview** (today, 7, 30, 90 days or all time) shows plays, time watched, people, how much was transcoded, plays per day, the split between direct play, direct stream and transcode, and the most watched titles, most active people and devices. **History** lists every play, newest first, with filters (person, movies/TV/music, stream type, source) and a search that also finds devices and IP addresses. Click a play for all its details, or to delete it.
+
+**Download as CSV** saves the history (with the current filters). **Bring in Plex's history** imports the plays Plex itself remembers (who, what, when and on which device; Plex doesn't keep IPs or how it was played), skipping ones already there.
+
+**Settings:** record or not, and which sources; ignore plays shorter than (none, 10 s to 5 min); count as watched at (80% to the very end); keep history (forever, or 2 years down to 30 days); clear all.
+
+API (admins): `GET /api/history` (filters `user`, `type`, `decision`, `source`, `q`, `from`, `to`, `limit`, `offset`; includes `now`), `/api/history/stats`, `/api/history/users`, `/api/history/export.csv`, `GET|DELETE /api/history/<id>`, `POST /api/history/settings`, `/api/history/purge`, `/api/history/import-plex`.
+
 ## Calendar, health, and activity
 
 ### Upcoming calendar
@@ -2239,6 +2274,7 @@ Treat API keys like passwords. Revoke and regenerate a key if it is exposed.
 | `SECURE_COOKIES` | automatic | Force secure-cookie behavior when set appropriately |
 | `TRUST_PROXY` | automatic | `1` always trusts `X-Forwarded-For`, `0` never does. By default it is trusted only from loopback/private-network peers (a reverse proxy on the host or a Docker network) |
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine Unix socket inside the container/process |
+| `MEDIARR_HISTORY_POLL_MS` | `10000` | How often Watch history reads Plex's sessions |
 | `MEDIARR_CONVERT_JOBS` | `1` | How many videos converted links convert at the same time |
 | `MEDIARR_PLEX_DATA` | found automatically | Plex's data folder (`Plex Media Server`), for Plex maintenance's database measurements |
 | `MEDIARR_MUSIC_SCAN_THREADS` | `12` | How many songs the music scan reads at once (1–64) |
@@ -2531,6 +2567,7 @@ MEDIARR/
 │   ├── vlinks.js                # Direct movie and TV links: share window and key manager
 │   ├── playback.js              # Playback engine: direct play, converted stream or live conversion, with fallbacks
 │   ├── health.js                # Unplayable media page: dead movies and episodes, and their repair
+│   ├── history.js               # Watch history page: watching now, overview, history, CSV, settings
 │   ├── plexcare.js              # Plex maintenance page: database health, optimize, cleanups, settings
 │   └── mobile.html              # Mobile application
 ├── .dockerignore
@@ -2555,6 +2592,7 @@ MEDIARR/
 ├── notify-media.js              # Media cards for notifications: artwork, details and links per service
 ├── media-index.js               # Keyframe index of MKV files, for exact converted streams
 ├── media-health.js              # Unplayable media: finds items Plex has no video details for, repairs them via Plex/Radarr/Sonarr
+├── watch-history.js             # Watch history: plays from Plex, MEDIARR's player and direct links, with stream type, IP and device
 ├── link-convert.js              # Converted direct links: MP4/WebM/MKV conversions, cached, streamed while converting
 ├── plex-maintenance.js          # Plex maintenance: database fragmentation (read-only), optimize, cleanups, performance settings
 ├── store.js                     # SQLite storage (mediarr.db) + migration from pre-2.2 JSON files

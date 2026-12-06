@@ -225,6 +225,7 @@ const DEFAULT_CONFIG = {
   videoLinks: { enabled: true, maxDays: 30, defaultDays: 7, users: true, convert: true, convertCacheGB: 50, convertKeepDays: 14 },   // direct movie and TV links (2.16); users = non-admins may make them; convert* (2.23): converted links
   mediaHealth: { schedule: 'off', analyzeFirst: true, blocklist: true, autoRepair: false },   // Library health (2.20)
   plexCare: { dataPath: '', autoOptimize: 'off', threshold: 15, onlyIdle: true },   // Plex maintenance (2.21)
+  watchHistory: { enabled: true, plex: true, mediarr: true, links: true, minSeconds: 30, watchedPercent: 85, keepDays: 0 },   // watch history (2.24)
   realtime: { webhookToken: '', setupComplete: false },
   ui:     { loginTheme: 'tron' },  // login background theme: 'tron' | 'earth' | 'rain' | 'random'
   donate: { url: '', label: '' },  // PayPal donate link; when set, a Donate button appears for everyone
@@ -274,6 +275,7 @@ function readConfig () {
       videoLinks: Object.assign({}, DEFAULT_CONFIG.videoLinks, c.videoLinks),
       mediaHealth: Object.assign({}, DEFAULT_CONFIG.mediaHealth, c.mediaHealth),
       plexCare: Object.assign({}, DEFAULT_CONFIG.plexCare, c.plexCare),
+      watchHistory: Object.assign({}, DEFAULT_CONFIG.watchHistory, c.watchHistory),
       realtime: Object.assign({}, DEFAULT_CONFIG.realtime, c.realtime),
       ui:     Object.assign({}, DEFAULT_CONFIG.ui, c.ui),
       donate: Object.assign({}, DEFAULT_CONFIG.donate, c.donate),
@@ -1003,7 +1005,7 @@ function staticEntry (full) {
     let raw = fs.readFileSync(full);
     // Stamp the release onto MEDIARR's own scripts (/v200.js → /v200.js?v=2.7.0) so a
     // browser, proxy or CDN holding an old copy must fetch the new one after an update.
-    if (full.endsWith('.html')) raw = Buffer.from(raw.toString('utf8').replace(/(<script\s+src="\/(?:v\d{3}|nav|appearance|player|playback|monitor|vlinks|health|plexcare)\.js)(")/g, '$1?v=' + encodeURIComponent(APP_VERSION) + '$2'));
+    if (full.endsWith('.html')) raw = Buffer.from(raw.toString('utf8').replace(/(<script\s+src="\/(?:v\d{3}|nav|appearance|player|playback|monitor|vlinks|health|plexcare|history)\.js)(")/g, '$1?v=' + encodeURIComponent(APP_VERSION) + '$2'));
     e = { mtimeMs: st.mtimeMs, size: st.size, raw, etag: '"' + crypto.createHash('sha1').update(raw).digest('hex').slice(0, 20) + '"', gzip: null, br: null };
     _staticCache.set(full, e);
   }
@@ -4022,11 +4024,14 @@ const mediaHealth = require('./media-health').createMediaHealth({
 const plexCare = require('./plex-maintenance').createPlexCare({
   readConfig, writeConfig, upstream, normUrl, dataDir: DATA_DIR, notify: (...a) => notify(...a), sendJSON, readBody, log: m => console.log('  ' + m)
 });
+const watchHistory = require('./watch-history').createWatchHistory({
+  db: store.db, readConfig, writeConfig, upstream, normUrl, sessionTech, clientIp, sendJSON, readBody, log: m => console.log('  ' + m)
+});
 const linkConvert = require('./link-convert').createLinkConvert({
   ffmpeg: () => FFMPEG, ffprobe: () => FFPROBE, mediaInput: rel => mediaInput(readConfig().webdav, rel), isLocalSource, localTarget,
   readConfig, dataDir: DATA_DIR, encSpeed: () => ENC_PRESET[(readConfig().webdav || {}).encSpeed] || 'veryfast', log: m => console.log('  ' + m)
 });
-const videoLinks = require('./video-links').createVideoLinks({ convert: linkConvert,
+const videoLinks = require('./video-links').createVideoLinks({ convert: linkConvert, onPlay: (k, rel, req, how) => { try { watchHistory.fromLink(k, rel, req, how); } catch (_) {} },
   store, fs, path, readConfig, readUsers, userApproved, isLocalSource, localTarget, webdavTarget, webdavAuthHeader, upstream,
   safeSegments, parsePropfind, VIDEO_EXT, webdavStream, requestBaseUrl, clientIp, sendJSON, readBody, linkExpiryFor
 });
@@ -7825,6 +7830,7 @@ const server = http.createServer(async (req, res) => {
         let b = {}; try { b = JSON.parse((await readBody(req)) || '{}'); } catch (_) {}
         const item = saveWatchProgress(me.username, b);
         if (!item) return sendJSON(res, 400, { message:'Missing playback path' });
+        try { watchHistory.fromPlayer(me, req, b); } catch (e) { logError('history', e.message, 'player report'); }
         return sendJSON(res, 200, { ok:true, item });
       }
       if (p === '/api/admin/path-mappings' && req.method === 'GET') {
@@ -8599,6 +8605,11 @@ const server = http.createServer(async (req, res) => {
       // ---- Library health (2.20): admins find and repair movies / episodes Plex can't play ----
       if (p === '/api/admin/health' || p.startsWith('/api/admin/health/')) {
         if ((await mediaHealth.handle(req, res, u, me)) !== false) return;
+        return sendJSON(res, 404, { message: 'Not found' });
+      }
+      // ---- watch history (2.24): every play from Plex, MEDIARR's player and direct links ----
+      if (p === '/api/history' || p.startsWith('/api/history/')) {
+        if ((await watchHistory.handle(req, res, u, me)) !== false) return;
         return sendJSON(res, 404, { message: 'Not found' });
       }
       // ---- Plex maintenance (2.21): database health, optimize, cleanups, performance settings ----

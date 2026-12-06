@@ -179,7 +179,7 @@ async function playHls(S){
   try{j=await getJson('/api/webdav/hls/start?'+qs,T.hlsStart);}
   catch(e){throw new Error(e.code==='no-duration'?'this file doesn’t say how long it is':e.code==='probe-failed'?'the server couldn’t read the file':e.message);}
   if(!S.alive||S.mode!=='hls'){try{fetch('/api/webdav/hls/stop?sid='+enc(j.sid),{credentials:'same-origin'}).catch(()=>{});}catch(_){}return;}
-  S.sid=j.sid;if(o.onSid)try{o.onSid(j.sid);}catch(_){}
+  S.sid=j.sid;S.hlsMode=j.mode||'';S.shared=!!j.shared;S.quality=opt.quality||'';if(o.onSid)try{o.onSid(j.sid);}catch(_){}
   S.note('stream ready',{kind:j.mode+(j.exact?' exact':'')+(j.shared?' shared':''),start:j.start||0});
   const url='/api/webdav/hls/'+j.sid+'/index.m3u8';
   const h2=o.hint?o.hint():null;
@@ -216,5 +216,5 @@ async function playLive(S){
   settled(S,'live','Converting live (no seeking)'+(S.notes.length?'':': this browser can’t play converted streams in pieces')+'.');
 }
 
-window.MediarrPlayback={start,stop,sid:v=>(v&&v._mpb&&v._mpb.sid)||'',mode:v=>(v&&v._mpb&&v._mpb.mode)||'',report:v=>(v&&v._mpb?report(v._mpb):''),_plans:plans,_timeouts:T};
+window.MediarrPlayback={start,stop,sid:v=>(v&&v._mpb&&v._mpb.sid)||'',mode:v=>(v&&v._mpb&&v._mpb.mode)||'',report:v=>(v&&v._mpb?report(v._mpb):''),info:v=>{const S=v&&v._mpb;return S?{engine:S.shared?'party':S.mode||'',hls:S.mode==='hls'?S.hlsMode||'':'',quality:S.quality||'',stereo:!!S.ac2,party:!!S.shared}:null;},_plans:plans,_timeouts:T};
 })();

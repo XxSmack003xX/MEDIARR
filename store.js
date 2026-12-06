@@ -33,7 +33,7 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 
-const SCHEMA_VERSION = 6;   // 2 (v2.7): music library, playlists and play counts; 3 (v2.8): online music metadata; 4 (v2.10): music link keys; 5 (v2.12): lyrics; 6 (v2.16): video link keys
+const SCHEMA_VERSION = 7;   // 2 (v2.7): music library, playlists and play counts; 3 (v2.8): online music metadata; 4 (v2.10): music link keys; 5 (v2.12): lyrics; 6 (v2.16): video link keys; 7 (v2.24): watch history
 const LIMITS = { activity: 50000, errors: 2000, blocks: 5000, inbox: 2000, watchPerUser: 1000 };
 // Old JSON files this store replaces. Deleted after a verified migration.
 const LEGACY_FILES = ['adds.json', 'watch-progress.json', 'v2-state.json', 'errors.json', 'health.json', 'blocked.json'];
@@ -673,6 +673,23 @@ function migrateSchema (db) {
       created INTEGER, expires INTEGER, last_used INTEGER, uses INTEGER, last_ip TEXT);
     CREATE INDEX IF NOT EXISTS video_keys_user ON video_keys(username);
     PRAGMA user_version = 6;
+    COMMIT;`);
+  // 2.24: watch history (every play from Plex, MEDIARR's player and direct links)
+  if (v < 7) db.exec(`
+    BEGIN;
+    CREATE TABLE IF NOT EXISTS watch_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, session TEXT, username TEXT, user_id TEXT,
+      media_type TEXT, title TEXT, show_title TEXT, season INTEGER, episode INTEGER, year INTEGER, artist TEXT, album TEXT,
+      rating_key TEXT, path TEXT, library TEXT, thumb TEXT,
+      started INTEGER NOT NULL, updated INTEGER, stopped INTEGER, paused_ms INTEGER DEFAULT 0, duration_ms INTEGER, position_ms INTEGER,
+      percent INTEGER, completed INTEGER DEFAULT 0, active INTEGER DEFAULT 1,
+      decision TEXT, video_decision TEXT, audio_decision TEXT, stream TEXT,
+      ip TEXT, public_ip TEXT, location TEXT, device TEXT, platform TEXT, product TEXT, player_id TEXT, bandwidth_kbps INTEGER, data TEXT);
+    CREATE INDEX IF NOT EXISTS watch_history_started ON watch_history(started);
+    CREATE INDEX IF NOT EXISTS watch_history_user ON watch_history(username, started);
+    CREATE INDEX IF NOT EXISTS watch_history_item ON watch_history(rating_key);
+    CREATE INDEX IF NOT EXISTS watch_history_active ON watch_history(active);
+    PRAGMA user_version = 7;
     COMMIT;`);
 }
 
