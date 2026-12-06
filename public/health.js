@@ -32,6 +32,7 @@ const CSS=`
 .lh-back{--a:var(--gold,var(--bs-warning,#e8b04a));--p:var(--panel,var(--bs-tertiary-bg,#171b25));--p2:var(--panel2,var(--bs-secondary-bg,#1d2230));--bg:var(--bg2,var(--bs-body-bg,#12151d));--l:var(--line,var(--bs-border-color,#2a3142));--t:var(--txt,var(--bs-body-color,#e8eaf0));--m:var(--muted,var(--bs-secondary-color,#8f97a8));--g:#35c98a;--w:#f0a73a;--b:#f0625d;--bl:#5fa8ff;
   position:fixed;inset:0;z-index:9400;display:flex;justify-content:center;align-items:flex-start;padding:4vh 16px 24px;overflow-y:auto;background:rgba(6,6,10,.62);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);font-size:14px;line-height:1.45;color:var(--t);animation:lhFade .18s ease;text-align:left}
 .lh-back *{box-sizing:border-box}
+.lh-back{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 @keyframes lhFade{from{opacity:0}}@keyframes lhRise{from{opacity:0;transform:translateY(14px)}}@keyframes lhSpin{to{transform:rotate(360deg)}}
 .lh{width:100%;max-width:1080px;background:var(--bg);border:1px solid var(--l);border-radius:20px;box-shadow:0 30px 80px -20px rgba(0,0,0,.6);animation:lhRise .24s cubic-bezier(.2,.8,.3,1);overflow:hidden}
 .lh-head{display:flex;align-items:center;gap:14px;padding:18px 20px;border-bottom:1px solid var(--l);background:radial-gradient(120% 160% at 0 0,color-mix(in srgb,var(--a) 14%,transparent),transparent 60%)}
@@ -88,7 +89,7 @@ details.lh-det>summary small{color:var(--m);font-weight:600;margin-left:auto}
 .lh-sel{height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--l);background:var(--p2);color:var(--t);font:inherit;font-size:13.5px}
 .lh-fixed{display:grid;gap:6px}.lh-fixed div{display:flex;gap:10px;align-items:baseline;font-size:13px;color:var(--m)}.lh-fixed b{color:var(--t);font-weight:700}.lh-fixed span.h{margin-left:auto;font-size:12px;white-space:nowrap}
 @media (max-width:760px){
-  .lh-back{padding:0;align-items:stretch}.lh{border-radius:0;border:0;min-height:100%}
+  .lh-back{padding:0;align-items:flex-start}.lh{border-radius:0;border:0;min-height:100%;flex:none}
   .lh-head{padding:14px 14px}.lh-body{padding:14px 12px 28px}
   .lh-tiles{grid-template-columns:repeat(2,1fr)}
   .lh-row{grid-template-columns:auto 1fr;gap:10px;padding:11px 12px}.lh-kind{display:none}.lh-side{grid-column:2;justify-content:flex-start}

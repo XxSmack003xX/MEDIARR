@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.25.1
+
+### Fixed
+
+- **Phones: Watch history, Radarr & Sonarr maintenance, Plex maintenance and Unplayable media couldn't be scrolled.** On phones these windows were pinned to the screen's height and cut off everything below it. They now grow with their content and scroll, without the page behind them moving along.
+- Phones: in Radarr & Sonarr maintenance, the "Also copy each backup to" folder field now takes the full width.
+
 ## 2.25.0
 
 ### Radarr & Sonarr maintenance

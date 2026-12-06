@@ -28,7 +28,8 @@ const I={
 const CSS=`
 .wh-back{--a:var(--gold,var(--bs-warning,#e8b04a));--p:var(--panel,var(--bs-tertiary-bg,#171b25));--p2:var(--panel2,var(--bs-secondary-bg,#1d2230));--bg:var(--bg2,var(--bs-body-bg,#12151d));--l:var(--line,var(--bs-border-color,#2a3142));--t:var(--txt,var(--bs-body-color,#e8eaf0));--m:var(--muted,var(--bs-secondary-color,#8f97a8));--dp:#35c98a;--ds:#5fa8ff;--tc:#f0a73a;--b:#f0625d;
   position:fixed;inset:0;z-index:9400;display:flex;justify-content:center;align-items:flex-start;padding:3vh 16px 24px;overflow-y:auto;background:rgba(6,6,10,.62);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);font-size:14px;line-height:1.45;color:var(--t);text-align:left;animation:whF .18s ease}
-.wh-back *{box-sizing:border-box}@keyframes whF{from{opacity:0}}@keyframes whR{from{opacity:0;transform:translateY(14px)}}@keyframes whS{to{transform:rotate(360deg)}}@keyframes whP{50%{opacity:.35}}
+.wh-back *{box-sizing:border-box}
+.wh-back{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}@keyframes whF{from{opacity:0}}@keyframes whR{from{opacity:0;transform:translateY(14px)}}@keyframes whS{to{transform:rotate(360deg)}}@keyframes whP{50%{opacity:.35}}
 .wh{width:100%;max-width:1240px;background:var(--bg);border:1px solid var(--l);border-radius:20px;box-shadow:0 30px 80px -20px rgba(0,0,0,.6);animation:whR .24s cubic-bezier(.2,.8,.3,1);overflow:hidden}
 .wh-head{display:flex;align-items:center;gap:14px;padding:18px 20px;border-bottom:1px solid var(--l);background:radial-gradient(120% 160% at 0 0,color-mix(in srgb,var(--a) 14%,transparent),transparent 60%)}
 .wh-ic{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;flex:none;color:#17130a;background:linear-gradient(140deg,color-mix(in srgb,var(--a) 80%,#fff),var(--a))}
@@ -84,7 +85,7 @@ details.wh-set>summary svg{transition:transform .2s;color:var(--m)}details.wh-se
 @media (min-width:981px){.wh-row .ti .who,.wh-row .ti .m2{display:none}}
 .wh-row .ti .m2{color:var(--m);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 @media (max-width:640px){
-  .wh-back{padding:0;align-items:stretch}.wh{border-radius:0;border:0;min-height:100%}.wh-head{padding:14px}.wh-body{padding:14px 12px 28px;gap:14px}
+  .wh-back{padding:0;align-items:flex-start}.wh{border-radius:0;border:0;min-height:100%;flex:none}.wh-head{padding:14px}.wh-body{padding:14px 12px 28px;gap:14px}
   .wh-tiles{grid-template-columns:1fr 1fr}.wh-tops{grid-template-columns:1fr}.wh-now{grid-template-columns:1fr}
   .wh-row{grid-template-columns:1fr auto;gap:4px 10px;padding:11px 12px}.wh-row.hd{display:none}.wh-row .c-when{grid-column:1/-1;order:-1;font-size:11.5px;color:var(--m)}.wh-row .c-watch{display:none}
   .wh-row .ti{white-space:normal}
