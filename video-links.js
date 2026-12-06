@@ -193,6 +193,7 @@ function createVideoLinks (d) {
       const name = segs[segs.length - 1] || '';
       if (!rel || !(isVideo(name) || isSub(name))) return plain(404, 'Only videos and subtitles can be opened with a direct link.');
       if (counts) { try { store.videoKeys.used(k.id, d.clientIp(req)); } catch (_) {} }
+      if (isVideo(name) && d.onPlay) d.onPlay(k, rel, req, { convert: conv ? d.convert.describe(conv) : '', transcode: !conv && q.get('transcode') === '1' });
       if (conv && isVideo(name)) {
         prepareNext(rel, conv).catch(() => {});   // a show: the next episode is converted while this one plays
         return d.convert.serve(rel, conv, req, res, fname => dispo(q.get('dl') === '1' ? 'attachment' : 'inline', fname));

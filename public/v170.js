@@ -17,13 +17,15 @@ function addStyles(){
 }
 
 /* ---------------- per-user Continue Watching ---------------- */
-var active={path:'',name:'',meta:{},video:null,lastSent:0,resume:0,resumeApplied:false};
+var active={path:'',name:'',meta:{},video:null,lastSent:0,resume:0,resumeApplied:false,playId:''};
 function postProgress(ended){
   var v=active.video;if(!active.path||!v)return;
   var dur=Number(v.duration)||0,pos=Number(v.currentTime)||0;
   if(!dur||!isFinite(dur)||!isFinite(pos))return;
   active.lastSent=Date.now();
-  fetch('/api/playback/progress',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:active.path,title:active.name,position:ended?dur:pos,duration:dur,ended:!!ended,meta:active.meta||{}})}).then(function(){
+  var stream=null;try{stream=window.MediarrPlayback&&MediarrPlayback.info?MediarrPlayback.info(v):null;}catch(_){}
+  if(!stream)stream={engine:/\.m3u8|\/hls\//.test(v.currentSrc||'')?'hls':/transcode=1/.test(v.currentSrc||'')?'live':'direct'};
+  fetch('/api/playback/progress',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:!!ended,body:JSON.stringify({path:active.path,title:active.name,position:ended?dur:pos,duration:dur,ended:!!ended,paused:!!v.paused&&!ended,playId:active.playId,stream:stream,meta:active.meta||{}})}).then(function(){
     try{if(window.MEDIARRUserHome&&typeof window.MEDIARRUserHome.refresh==='function')window.MEDIARRUserHome.refresh();}catch(_){}
   }).catch(function(){});
 }
@@ -41,7 +43,10 @@ function bindVideo(v){
   v.addEventListener('timeupdate',function(){if(active.video!==v)return;if(Date.now()-active.lastSent>10000)postProgress(false);});
   v.addEventListener('pause',function(){if(active.video===v&&v.currentTime>3)postProgress(false);});
   v.addEventListener('ended',function(){if(active.video===v)postProgress(true);});
+  v.addEventListener('play',function(){if(active.video===v&&v.currentTime>3)postProgress(false);});
 }
+// watch history (2.24): while paused, keep saying so, so the play isn't counted as stopped
+setInterval(function(){var v=active.video;if(active.path&&v&&v.paused&&!v.ended&&Date.now()-active.lastSent>30000)postProgress(false);},5000);
 async function prepareResume(path){
   active.resume=0;active.resumeApplied=false;
   try{var d=await json('/api/playback/progress?path='+encodeURIComponent(path));var x=d.item||{};if(!x.completed&&Number(x.position)>9&&Number(x.progressPct)<95)active.resume=Number(x.position)||0;applyResume();}catch(_){}
@@ -205,7 +210,7 @@ function patchPlayer(name,videoId){
     setPlayerTopmost(true);
     var r;
     try{r=orig.apply(this,arguments);}catch(e){setPlayerTopmost(false);throw e;}
-    active.path=String(path||'');active.name=String(title||'');active.meta=meta||{};active.lastSent=0;active.video=document.getElementById(videoId);active.resume=0;active.resumeApplied=false;
+    active.path=String(path||'');active.name=String(title||'');active.meta=meta||{};active.lastSent=0;active.playId=Date.now().toString(36)+Math.random().toString(36).slice(2,8);active.video=document.getElementById(videoId);active.resume=0;active.resumeApplied=false;
     bindVideo(active.video);prepareResume(active.path);
     installCastControl(active.video,videoId==='mVideo'?'mPlayerCtl':'playerCtl');
     return r;
