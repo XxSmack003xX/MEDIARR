@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.25.0
+
+### Radarr & Sonarr maintenance
+
+- **Zipped backups.** **Menu → Radarr & Sonarr maintenance** (admins; phone 🗄️): **Back up** has Radarr, Sonarr and Lidarr each make a fresh backup with their own Backup command, downloads them and packs them into one compressed ZIP (`mediarr-arr-backup_<date>.zip`, a folder per app with the app's own backup unchanged, plus `manifest.json` with versions and SHA-256 checksums and `README.txt` with restore steps). Download or delete them on the page. If one app fails, the others are still backed up, with the reason shown.
+- **On a schedule** (every night or week, at 3–6 am, with a notification), **keep** the newest 3–60, **copy each backup to** another folder (picked with a folder browser), and optionally **remove the copy left in each app**.
+- **Defragment**: asks the app to run its Housekeeping task, which cleans up and then compacts (VACUUMs) its own database, so nothing writes to it from outside. Backs the app up first by default. PostgreSQL setups are recognised and skipped.
+- **Measured before and after** when MEDIARR can read the app's data folder (optional, read-only is enough; common locations found by themselves, or **Find data folder…** with a picker that marks the folder holding the database): size, empty space and fragmentation, plus **Check for damage**.
+- The folder picker from Plex maintenance is now shared (`MediarrPlexCare.pickFolder`).
+- API: `/api/admin/arrcare` and `/api/admin/arrcare/{backup,defrag,measure,integrity,settings,backups/<name>}`.
+
 ## 2.24.0
 
 ### Watch history

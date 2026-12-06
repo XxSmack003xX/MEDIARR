@@ -320,37 +320,48 @@ function toast(V,msg){
   const t=document.createElement('div');t.className='pc-note';t.setAttribute('role','status');t.style.cssText='position:sticky;bottom:12px;z-index:2;box-shadow:0 10px 30px -10px rgba(0,0,0,.6);border-color:color-mix(in srgb,var(--g) 50%,var(--l));background:color-mix(in srgb,var(--g) 10%,var(--p))';
   t.innerHTML=I.check+'<div>'+esc(msg)+'</div>';V.el.querySelector('.pc').appendChild(t);setTimeout(()=>t.remove(),7000);
 }
-/* folder picker for Plex's data folder: browses where MEDIARR runs (inside its container, in Docker) */
-function picker(V,start){
+/* folder picker: browses where MEDIARR runs (inside its container, in Docker). Also used by other pages:
+   MediarrPlexCare.pickFolder({ title, start, want: 'radarr.db', label: 'Radarr data', hint, onUse: async path => {} }) */
+function pickFolder(o){
+  o=o||{};
+  const host=o.host||document.querySelector('.pc-back,.ac-back')||document.body;
+  if(!cssDone){const s=document.createElement('style');s.id='pcStyle';s.textContent=CSS;document.head.appendChild(s);cssDone=true;}
   const P=document.createElement('div');P.className='pc-pick';P.id='pcPicker';
-  P.innerHTML='<div class="box" role="dialog" aria-modal="true" aria-label="Choose Plex’s data folder"><div class="top"><h5>'+I.folder+'Choose Plex’s data folder<button class="pc-x" type="button" aria-label="Close">'+I.x+'</button></h5><div class="pc-row"><button class="pc-btn sm" data-up title="Up one folder">'+I.up+'</button><input class="pc-in" data-where style="flex:1" aria-label="Folder"></div><div class="chips"></div></div><div class="list"><div class="msg"><span class="pc-spin"></span>Loading…</div></div><div class="bot"><span class="s"></span><button class="pc-btn" data-cancel>Cancel</button><button class="pc-btn pri" data-use disabled>Use this folder</button></div></div>';
-  (V.el.parentNode||document.body).appendChild(P);
+  P.innerHTML='<div class="box" role="dialog" aria-modal="true" aria-label="'+esc(o.title||'Choose a folder')+'"><div class="top"><h5>'+I.folder+esc(o.title||'Choose a folder')+'<button class="pc-x" type="button" aria-label="Close">'+I.x+'</button></h5><div class="pc-row"><button class="pc-btn sm" data-up title="Up one folder">'+I.up+'</button><input class="pc-in" data-where style="flex:1" aria-label="Folder"></div><div class="chips"></div></div><div class="list"><div class="msg"><span class="pc-spin"></span>Loading…</div></div><div class="bot"><span class="s"></span><button class="pc-btn" data-cancel>Cancel</button><button class="pc-btn pri" data-use disabled>Use this folder</button></div></div>';
+  (host.parentNode&&host!==document.body?host.parentNode:document.body).appendChild(P);
   const where=P.querySelector('[data-where]'),list=P.querySelector('.list'),chips=P.querySelector('.chips'),use=P.querySelector('[data-use]'),info=P.querySelector('.bot .s'),up=P.querySelector('[data-up]');
   let curP='',found=null,parent=null;
-  const close=()=>{P.remove();V.picker=null;};
-  V.picker=close;
+  const close=()=>{P.remove();window.removeEventListener('keydown',key,true);if(o.onClose)o.onClose();};
+  const key=e=>{if(e.key==='Escape'&&P.isConnected){e.stopPropagation();e.preventDefault();close();}};
+  window.addEventListener('keydown',key,true);
   P.querySelector('.pc-x').onclick=close;P.querySelector('[data-cancel]').onclick=close;
   P.addEventListener('click',e=>{if(e.target===P)close();});
-  P.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();close();}});
+  const mark=o.label||'Plex data';
   async function go(p){
     list.innerHTML='<div class="msg"><span class="pc-spin"></span>Loading…</div>';
     let r;
-    try{r=await api('/api/admin/plexcare/browse?path='+encodeURIComponent(p||''));}
+    try{r=await api('/api/admin/plexcare/browse?path='+encodeURIComponent(p||'')+(o.want?'&want='+encodeURIComponent(o.want):''));}
     catch(e){list.innerHTML='<div class="msg">'+esc(e.message)+'</div>';where.value=p;return;}
     curP=r.path;parent=r.parent;found=r.plex;where.value=r.path;up.disabled=!parent;
-    if(r.shortcuts&&!chips.childElementCount){chips.innerHTML=r.shortcuts.map(s=>'<button type="button" class="plex" data-go="'+esc(s)+'" title="'+esc(s)+'">✓ '+esc(s)+'</button>').join('')+(r.roots||[]).map(s=>'<button type="button" data-go="'+esc(s)+'">'+esc(s)+'</button>').join('');chips.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));}
+    if(!chips.childElementCount){chips.innerHTML=(r.shortcuts||[]).map(s=>'<button type="button" class="plex" data-go="'+esc(s)+'" title="'+esc(s)+'">✓ '+esc(s)+'</button>').join('')+(r.roots||[]).map(s=>'<button type="button" data-go="'+esc(s)+'">'+esc(s)+'</button>').join('');chips.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));}
     const dirs=r.dirs||[];
-    list.innerHTML=dirs.length?dirs.map((x,i)=>'<button type="button" class="it'+(x.hidden?' hid':'')+'" data-i="'+i+'">'+I.folder+'<span>'+esc(x.name)+'</span>'+(x.plex?'<em class="pc-chip ok">'+I.check+'Plex data</em>':'')+'</button>').join('')+(r.more?'<div class="msg">Only the first 2,000 folders are shown.</div>':''):'<div class="msg">No folders in here.</div>';
+    list.innerHTML=dirs.length?dirs.map((x,i)=>'<button type="button" class="it'+(x.hidden?' hid':'')+'" data-i="'+i+'">'+I.folder+'<span>'+esc(x.name)+'</span>'+(x.plex?'<em class="pc-chip ok">'+I.check+esc(mark)+'</em>':'')+'</button>').join('')+(r.more?'<div class="msg">Only the first 2,000 folders are shown.</div>':''):'<div class="msg">No folders in here.</div>';
     list.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>go(dirs[+b.dataset.i].path));
-    use.disabled=!found;
-    info.innerHTML=found?'<b>✓ Plex’s database is here.</b>':'Open the folder called <i>Plex Media Server</i> (or one that contains it).';
+    use.disabled=!(found||o.any);
+    info.innerHTML=o.any?esc(o.hint||'Use the folder that’s open.'):found?'<b>✓ '+esc(o.foundText||'Plex’s database is here.')+'</b>':esc(o.hint||'Open the folder called Plex Media Server (or one that contains it).');
     list.scrollTop=0;
   }
   up.onclick=()=>{if(parent)go(parent);};
   where.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go(where.value);}};
-  use.onclick=async()=>{use.disabled=true;try{await api('/api/admin/plexcare/settings',{dataPath:curP});close();toast(V,'Plex’s data folder set. Measuring the database now.');try{await api('/api/admin/plexcare/measure',{deep:true});}catch(_){}load(V);}catch(e){info.textContent=e.message;use.disabled=false;}};
-  go(start);
+  use.onclick=async()=>{use.disabled=true;try{await o.onUse(curP);close();}catch(e){info.textContent=e.message;use.disabled=false;}};
+  go(o.start||'');
   setTimeout(()=>where.focus(),50);
+  return {close};
+}
+function picker(V,start){
+  const h=pickFolder({host:V.el,title:'Choose Plex’s data folder',start,onClose:()=>{V.picker=null;},
+    onUse:async p=>{await api('/api/admin/plexcare/settings',{dataPath:p});toast(V,'Plex’s data folder set. Measuring the database now.');try{await api('/api/admin/plexcare/measure',{deep:true});}catch(_){}load(V);}});
+  V.picker=h.close;
 }
 
 /* menu entries after Unplayable media (or Resource Monitor), admins only like them */
@@ -373,6 +384,6 @@ function install(){
     }
   }
 }
-window.MediarrPlexCare={open};
+window.MediarrPlexCare={open,pickFolder};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
 })();

@@ -1,0 +1,383 @@
+'use strict';
+/*
+ * Radarr, Sonarr & Lidarr maintenance (v2.25)
+ *
+ *   Backups:      asks each app for a fresh backup (its own Backup command), downloads it and packs every app's
+ *                 backup into one compressed ZIP in <data>/arr-backups/, with a manifest and restore steps.
+ *                 On demand or on a schedule, keeping the newest N, optionally also copied to another folder.
+ *   Defragment:   asks the app to run its Housekeeping task, which cleans up and then VACUUMs (rewrites and
+ *                 compacts) its own database. The app does it itself, so nothing writes to its database from
+ *                 outside. With the app's data folder reachable, MEDIARR measures the database (read-only)
+ *                 before and after, and can check it for damage.
+ *
+ * API: /api/admin/arrcare (admins only).
+ */
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const zlib = require('zlib');
+const http = require('http');
+const https = require('https');
+const crypto = require('crypto');
+const { runWorker, verdictOf } = require('./plex-maintenance');
+
+const APPS = {
+  radarr: { label: 'Radarr', api: '/api/v3', db: 'radarr.db' },
+  sonarr: { label: 'Sonarr', api: '/api/v3', db: 'sonarr.db' },
+  lidarr: { label: 'Lidarr', api: '/api/v1', db: 'lidarr.db' }
+};
+const DEFAULTS = { schedule: 'off', keep: 10, copyTo: '', removeFromApps: false, backupBeforeDefrag: true, folders: { radarr: '', sonarr: '', lidarr: '' } };
+const TICK = 30 * 60000;
+/* a folder to copy backups to: it must exist (or its parent must, then it's made), and be writable.
+   (No recursive mkdir: on some system paths, such as /proc, that never returns.) */
+function writableDir (dir) {
+  dir = path.resolve(String(dir || ''));
+  let st = null; try { st = fs.statSync(dir); } catch (_) {}
+  if (st && !st.isDirectory()) throw new Error(dir + ' is a file, not a folder');
+  if (!st) {
+    const parent = path.dirname(dir);
+    let ps = null; try { ps = fs.statSync(parent); } catch (_) {}
+    if (!ps || !ps.isDirectory()) throw new Error(parent + ' doesn’t exist');
+    fs.mkdirSync(dir);
+  }
+  fs.accessSync(dir, fs.constants.W_OK);
+  const probe = path.join(dir, '.mediarr-write-test-' + process.pid);
+  fs.writeFileSync(probe, ''); fs.rmSync(probe, { force: true });
+  return dir;
+}
+const CMD_POLL = Number(process.env.MEDIARR_ARRCARE_POLL_MS) || 2000;
+
+/* ---------- a tiny ZIP writer (deflate, CRC-32; entries under 4 GB) ---------- */
+const CRC_TABLE = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
+const crc32 = buf => { if (typeof zlib.crc32 === 'function') return zlib.crc32(buf) >>> 0; let c = -1; for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+function dosTime (d) { return { time: (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2), date: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() }; }
+async function writeZip (file, entries) {
+  // entries: [{ name, data: Buffer, date }]
+  const fd = await fs.promises.open(file, 'w');
+  let off = 0; const central = [];
+  try {
+    for (const e of entries) {
+      if (e.data.length >= 0xFFFFFFFF) throw new Error(e.name + ' is too big for a ZIP (over 4 GB)');
+      const name = Buffer.from(e.name, 'utf8');
+      const crc = crc32(e.data);
+      const packed = await new Promise((res, rej) => zlib.deflateRaw(e.data, { level: 9 }, (err, b) => err ? rej(err) : res(b)));
+      const store = packed.length >= e.data.length;   // already compressed (the apps' own backups are ZIPs): store it
+      const body = store ? e.data : packed;
+      const { time, date } = dosTime(e.date || new Date());
+      const h = Buffer.alloc(30);
+      h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(store ? 0 : 8, 8);
+      h.writeUInt16LE(time, 10); h.writeUInt16LE(date, 12); h.writeUInt32LE(crc, 14); h.writeUInt32LE(body.length, 18); h.writeUInt32LE(e.data.length, 22);
+      h.writeUInt16LE(name.length, 26); h.writeUInt16LE(0, 28);
+      await fd.write(h); await fd.write(name); await fd.write(body);
+      central.push({ name, crc, csize: body.length, size: e.data.length, method: store ? 0 : 8, time, date, off });
+      off += h.length + name.length + body.length;
+    }
+    const cdStart = off;
+    for (const c of central) {
+      const h = Buffer.alloc(46);
+      h.writeUInt32LE(0x02014b50, 0); h.writeUInt16LE(0x0314, 4); h.writeUInt16LE(20, 6); h.writeUInt16LE(0x0800, 8); h.writeUInt16LE(c.method, 10);
+      h.writeUInt16LE(c.time, 12); h.writeUInt16LE(c.date, 14); h.writeUInt32LE(c.crc, 16); h.writeUInt32LE(c.csize, 20); h.writeUInt32LE(c.size, 24);
+      h.writeUInt16LE(c.name.length, 28); h.writeUInt32LE((0o100644 << 16) >>> 0, 38); h.writeUInt32LE(c.off, 42);
+      await fd.write(h); await fd.write(c.name);
+      off += h.length + c.name.length;
+    }
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(central.length, 8); end.writeUInt16LE(central.length, 10);
+    end.writeUInt32LE(off - cdStart, 12); end.writeUInt32LE(cdStart, 16);
+    await fd.write(end);
+  } finally { await fd.close(); }
+}
+
+function createArrCare (d) {
+  const DIR = path.join(d.dataDir, 'arr-backups');
+  try { fs.mkdirSync(DIR, { recursive: true }); } catch (_) {}
+  const FILE = path.join(d.dataDir, 'arr-care.json');
+  let st = (() => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')) || {}; } catch (_) { return {}; } })();
+  st.history = Array.isArray(st.history) ? st.history : []; st.measures = st.measures || {}; st.integrity = st.integrity || {}; st.lastAuto = st.lastAuto || 0;
+  const save = () => { try { fs.writeFileSync(FILE + '.tmp', JSON.stringify(st)); fs.renameSync(FILE + '.tmp', FILE); } catch (e) { d.log('arr maintenance: ' + e.message); } };
+  const cfg = () => { const c = Object.assign({}, DEFAULTS, d.readConfig().arrCare || {}); c.folders = Object.assign({}, DEFAULTS.folders, c.folders || {}); return c; };
+  const appCfg = id => { const a = d.readConfig()[id] || {}; return a.url && a.apiKey ? { base: d.normUrl(a.url), key: a.apiKey } : null; };
+  const configured = () => Object.keys(APPS).filter(id => appCfg(id));
+  function addHistory (e) { st.history.unshift(Object.assign({ at: Date.now() }, e)); st.history = st.history.slice(0, 80); save(); }
+  let job = null;
+
+  /* ---------- talking to the apps ---------- */
+  function req (id, method, sub, body, opts) {
+    const a = appCfg(id); if (!a) return Promise.reject(new Error(APPS[id].label + ' isn’t set up in MEDIARR'));
+    opts = opts || {};
+    return new Promise((resolve, reject) => {
+      let u; try { u = new URL(a.base + sub); } catch (_) { return reject(new Error('Bad address for ' + APPS[id].label)); }
+      if (opts.apikeyQuery) u.searchParams.set('apikey', a.key);
+      const lib = u.protocol === 'https:' ? https : http;
+      const payload = body ? Buffer.from(JSON.stringify(body)) : null;
+      const r = lib.request({ method, hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname + u.search, timeout: opts.timeout || 30000,
+        headers: Object.assign({ 'X-Api-Key': a.key, Accept: opts.file ? '*/*' : 'application/json' }, payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}) }, resp => {
+        if (opts.file) {
+          if (resp.statusCode >= 400) { resp.resume(); return reject(new Error(APPS[id].label + ' answered HTTP ' + resp.statusCode)); }
+          const out = fs.createWriteStream(opts.file); let n = 0;
+          resp.on('data', c => { n += c.length; });
+          resp.pipe(out);
+          out.on('finish', () => resolve({ status: resp.statusCode, bytes: n, type: resp.headers['content-type'] || '' }));
+          out.on('error', reject); resp.on('error', reject);
+          return;
+        }
+        const chunks = []; resp.on('data', c => chunks.push(c));
+        resp.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          if (resp.statusCode === 401) return reject(new Error(APPS[id].label + ' refused the API key'));
+          if (resp.statusCode >= 400) return reject(new Error(APPS[id].label + ' answered HTTP ' + resp.statusCode));
+          try { resolve(text ? JSON.parse(text) : {}); } catch (_) { reject(new Error(APPS[id].label + ' gave an answer MEDIARR doesn’t understand')); }
+        });
+      });
+      r.on('timeout', () => r.destroy(new Error(APPS[id].label + ' took too long to answer')));
+      r.on('error', e => reject(new Error(APPS[id].label + ': ' + (e.code === 'ECONNREFUSED' ? 'not reachable' : e.message))));
+      if (payload) r.write(payload);
+      r.end();
+    });
+  }
+  const api = (id, method, sub, body, opts) => req(id, method, APPS[id].api + sub, body, opts);
+  async function runCommand (id, name, phase, maxMs) {
+    const c = await api(id, 'POST', '/command', { name });
+    const t0 = Date.now();
+    while (Date.now() - t0 < (maxMs || 30 * 60000)) {
+      await new Promise(r => setTimeout(r, CMD_POLL));
+      let s; try { s = await api(id, 'GET', '/command/' + c.id); } catch (_) { continue; }   // busy while it works: keep asking
+      if (job && phase) job.phase = phase + (s.status === 'queued' ? ' (waiting its turn)' : '');
+      if (s.status === 'completed') return s;
+      if (s.status === 'failed' || s.status === 'aborted' || s.status === 'cancelled' || s.status === 'orphaned') throw new Error(APPS[id].label + '’s ' + name + ' ' + s.status + (s.exception ? ': ' + String(s.exception).split('\n')[0] : s.message ? ': ' + s.message : ''));
+    }
+    throw new Error(APPS[id].label + '’s ' + name + ' is taking more than ' + Math.round((maxMs || 30 * 60000) / 60000) + ' minutes');
+  }
+
+  /* ---------- where an app keeps its database (optional, for measuring) ---------- */
+  function candidates (id) {
+    const L = APPS[id].label, l = id, home = os.homedir();
+    return ['/' + l, '/' + l + '-config', '/config/' + l, '/' + l + '/config', '/mnt/user/appdata/' + l, '/mnt/user/appdata/' + L, '/var/lib/' + l, '/var/lib/' + L,
+      '/opt/' + l, '/usr/local/' + l, '/volume1/docker/' + l, path.join(home, '.config', L), process.env.ProgramData ? path.join(process.env.ProgramData, L) : ''].filter(Boolean);
+  }
+  function resolveDb (id, p) {
+    if (!p) return null;
+    p = String(p).trim().replace(/^~(?=$|[\\/])/, os.homedir());
+    for (const f of [p, path.join(p, APPS[id].db), path.join(p, 'config', APPS[id].db)]) {
+      try { if (fs.statSync(f).isFile() && path.basename(f) === APPS[id].db) return f; } catch (_) {}
+    }
+    return null;
+  }
+  function locate (id) {
+    const c = cfg(); const set = c.folders[id];
+    if (set) { const f = resolveDb(id, set); return f ? { db: f, how: 'set' } : { error: APPS[id].db + ' isn’t in ' + set, how: 'set' }; }
+    for (const p of candidates(id)) { const f = resolveDb(id, p); if (f) return { db: f, how: 'found' }; }
+    return null;
+  }
+  async function measure (id, why) {
+    const loc = locate(id); if (!loc || !loc.db) return null;
+    const m = await runWorker({ job: 'measure', db: loc.db, deep: true }, x => { if (job && x.progress != null) job.progress = x.progress; }, 30 * 60000);
+    st.measures[id] = Object.assign(m, { at: Date.now(), db: loc.db, why: why || '' }); save();
+    return st.measures[id];
+  }
+
+  /* ---------- jobs ---------- */
+  function startJob (kind, title, fn) {
+    if (job) { const e = new Error('Busy: ' + job.title); e.status = 409; throw e; }
+    job = { kind, title, startedAt: Date.now(), phase: '', progress: null, steps: [] };
+    Promise.resolve().then(fn).catch(e => { addHistory({ action: kind, title, ok: false, note: e.message }); d.log('arr maintenance: ' + title + ': ' + e.message); })
+      .finally(() => { job = null; });
+  }
+  const stamp = () => { const t = new Date(), p = n => String(n).padStart(2, '0'); return t.getFullYear() + '-' + p(t.getMonth() + 1) + '-' + p(t.getDate()) + '_' + p(t.getHours()) + p(t.getMinutes()) + p(t.getSeconds()); };
+
+  async function backupApp (id) {
+    const L = APPS[id].label;
+    job.phase = L + ': checking';
+    const status = await api(id, 'GET', '/system/status');
+    job.phase = L + ': making a backup';
+    const before = Date.now() - 5000;
+    await runCommand(id, 'Backup', L + ': making a backup', 20 * 60000);
+    const list = await api(id, 'GET', '/system/backup');
+    const mine = (Array.isArray(list) ? list : []).filter(b => b.type === 'manual' || !b.type).sort((a, b) => new Date(b.time) - new Date(a.time))[0];
+    if (!mine || new Date(mine.time).getTime() < before - 120000) throw new Error(L + ' made no new backup');
+    job.phase = L + ': downloading ' + mine.name;
+    const tmp = path.join(DIR, '.' + id + '-' + process.pid + '.part');
+    let got;
+    try { got = await req(id, 'GET', mine.path, null, { file: tmp, timeout: 15 * 60000 }); }
+    catch (e) { got = await req(id, 'GET', mine.path, null, { file: tmp, timeout: 15 * 60000, apikeyQuery: true }); }
+    const data = await fs.promises.readFile(tmp); await fs.promises.rm(tmp, { force: true });
+    if (data.length < 22 || data.readUInt32LE(0) !== 0x04034b50) throw new Error(L + ' didn’t hand over the backup file (it sent ' + (got.type || 'something else') + '). Check that its API key is right.');
+    if (cfg().removeFromApps && mine.id != null) { try { await api(id, 'DELETE', '/system/backup/' + mine.id); } catch (_) {} }
+    return { id, label: L, name: mine.name, data, version: status.version || '', appName: status.appName || L, dbType: status.databaseType || '', time: mine.time };
+  }
+  function runBackup (ids, who, auto) {
+    ids = (ids && ids.length ? ids : configured()).filter(id => APPS[id] && appCfg(id));
+    if (!ids.length) { const e = new Error('Connect Radarr, Sonarr or Lidarr in Settings first'); e.status = 400; throw e; }
+    startJob('backup', 'Backing up ' + ids.map(i => APPS[i].label).join(', '), async () => {
+      const got = [], failed = [];
+      for (const id of ids) { try { got.push(await backupApp(id)); } catch (e) { failed.push(APPS[id].label + ': ' + e.message); } }
+      if (!got.length) throw new Error(failed.join('; '));
+      job.phase = 'Packing the ZIP';
+      const name = 'mediarr-arr-backup_' + stamp() + '.zip';
+      const manifest = { created: new Date().toISOString(), by: 'MEDIARR ' + (d.version || ''), apps: got.map(g => ({ app: g.label, version: g.version, database: g.dbType || 'sqlite', file: g.id + '/' + g.name, bytes: g.data.length, sha256: crypto.createHash('sha256').update(g.data).digest('hex'), madeAt: g.time })), failed };
+      const readme = ['MEDIARR backup of ' + got.map(g => g.label + ' ' + g.version).join(', '), 'Made ' + new Date().toString(), '',
+        'Each folder holds that app’s own backup, exactly as the app made it.', '', 'To restore one:',
+        '  1. Unzip this file.', '  2. In the app, go to System → Backup and choose “Restore Backup”.', '  3. Pick the .zip in that app’s folder here (for example radarr/radarr_backup_….zip).',
+        '  4. The app restarts with its settings, library and history as they were.', '', failed.length ? 'Not included (failed): ' + failed.join('; ') : ''].join('\r\n');
+      const tmp = path.join(DIR, '.' + name + '.part');
+      await writeZip(tmp, [...got.map(g => ({ name: g.id + '/' + g.name, data: g.data, date: new Date(g.time || Date.now()) })), { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2)) }, { name: 'README.txt', data: Buffer.from(readme) }]);
+      await fs.promises.rename(tmp, path.join(DIR, name));
+      const size = (await fs.promises.stat(path.join(DIR, name))).size;
+      let copied = '';
+      const c = cfg();
+      if (c.copyTo) { try { writableDir(c.copyTo); await fs.promises.copyFile(path.join(DIR, name), path.join(c.copyTo, name)); copied = ' Also copied to ' + c.copyTo + '.'; } catch (e) { copied = ' Couldn’t copy it to ' + c.copyTo + ': ' + e.message + '.'; } }
+      prune();
+      const note = name + ' · ' + fmtBytes(size) + ' · ' + got.map(g => g.label + ' ' + g.version).join(', ') + (failed.length ? '. Failed: ' + failed.join('; ') : '') + '.' + copied;
+      addHistory({ action: 'backup', title: (auto ? 'Scheduled backup' : 'Backup') + (failed.length ? ' (partly)' : ''), ok: !failed.length, note, who: who || '' });
+      d.notify('jobs', '🗄️ ' + (auto ? 'Scheduled backup' : 'Backup') + ' of ' + got.map(g => g.label).join(' & '), fmtBytes(size) + (failed.length ? ' — failed: ' + failed.join('; ') : ''), failed.length ? 'warn' : 'good');
+    });
+  }
+  function runDefrag (id, who, backupFirst) {
+    if (!APPS[id] || !appCfg(id)) { const e = new Error('That app isn’t connected'); e.status = 400; throw e; }
+    const L = APPS[id].label;
+    startJob('defrag', 'Defragmenting ' + L, async () => {
+      const status = await api(id, 'GET', '/system/status');
+      if (/postgres/i.test(status.databaseType || '')) throw new Error(L + ' uses PostgreSQL. Defragmenting here is for its usual SQLite database; PostgreSQL has its own maintenance (VACUUM in PostgreSQL).');
+      let packed = '';
+      if (backupFirst) { job.phase = L + ': backing up first'; const g = await backupApp(id); const name = 'mediarr-arr-backup_' + stamp() + '_before-defrag.zip'; await writeZip(path.join(DIR, name), [{ name: id + '/' + g.name, data: g.data }]); packed = name; prune(); }
+      let before = null, after = null;
+      if (locate(id) && locate(id).db) { job.phase = L + ': measuring the database'; try { before = await measure(id, 'before defragmenting'); } catch (_) {} }
+      job.phase = L + ': Housekeeping (cleans up, then compacts the database)'; job.progress = null;
+      const t0 = Date.now();
+      await runCommand(id, 'Housekeeping', L + ': Housekeeping (cleans up, then compacts the database)', 60 * 60000);
+      if (before) { job.phase = L + ': measuring again'; try { after = await measure(id, 'after defragmenting'); } catch (_) {} }
+      let note = L + ' cleaned up and compacted its database in ' + Math.max(1, Math.round((Date.now() - t0) / 1000)) + ' s.';
+      if (before && after) {
+        const vb = verdictOf(before, 15), va = verdictOf(after, 15);
+        note = APPS[id].db + ': fragmentation ' + pct(vb.frag) + ' → ' + pct(va.frag) + ', size ' + fmtBytes(before.header.size) + ' → ' + fmtBytes(after.header.size) + '.';
+      }
+      if (packed) note += ' Backup first: ' + packed + '.';
+      addHistory({ action: 'defrag', app: id, title: 'Defragmented ' + L, ok: true, note, who: who || '' });
+      d.notify('jobs', '🧹 ' + L + ' database defragmented', note, 'good');
+    });
+  }
+
+  /* ---------- the backup folder ---------- */
+  function backups () {
+    let list = [];
+    try { list = fs.readdirSync(DIR).filter(n => /^mediarr-arr-backup_.*\.zip$/.test(n)); } catch (_) {}
+    return list.map(n => { let s = null; try { s = fs.statSync(path.join(DIR, n)); } catch (_) {} return s ? { name: n, bytes: s.size, created: s.mtimeMs, apps: appsIn(path.join(DIR, n)), beforeDefrag: /_before-defrag\.zip$/.test(n) } : null; })
+      .filter(Boolean).sort((a, b) => b.created - a.created);
+  }
+  const appsCache = new Map();
+  function appsIn (file) {   // which apps' folders are in a ZIP (read from its central directory)
+    if (appsCache.has(file)) return appsCache.get(file);
+    let out = [];
+    try {
+      const buf = fs.readFileSync(file); const e = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+      if (e >= 0) { let p = buf.readUInt32LE(e + 16); const n = buf.readUInt16LE(e + 10); const seen = new Set();
+        for (let i = 0; i < n && p + 46 <= buf.length; i++) { const nl = buf.readUInt16LE(p + 28), xl = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32); const nm = buf.toString('utf8', p + 46, p + 46 + nl); const top = nm.split('/')[0]; if (APPS[top] && nm.includes('/')) seen.add(APPS[top].label); p += 46 + nl + xl + cl; }
+        out = [...seen]; }
+    } catch (_) {}
+    appsCache.set(file, out); return out;
+  }
+  function prune () {
+    const keep = Math.max(1, Number(cfg().keep) || 10);
+    const regular = backups().filter(b => !b.beforeDefrag), pre = backups().filter(b => b.beforeDefrag);
+    for (const b of regular.slice(keep)) { try { fs.rmSync(path.join(DIR, b.name), { force: true }); } catch (_) {} }
+    for (const b of pre.slice(3)) { try { fs.rmSync(path.join(DIR, b.name), { force: true }); } catch (_) {} }
+  }
+  const safeName = n => /^mediarr-arr-backup_[0-9_-]+(_before-defrag)?\.zip$/.test(String(n || '')) ? String(n) : null;
+
+  /* ---------- schedule ---------- */
+  async function tick () {
+    const c = cfg();
+    if (c.schedule === 'off' || job || !configured().length) return;
+    const every = c.schedule === 'weekly' ? 7 * 86400000 : 86400000;
+    if (Date.now() - st.lastAuto < every - 3600000) return;
+    const h = new Date().getHours(); if (h < 3 || h > 5) return;
+    st.lastAuto = Date.now(); save();
+    try { runBackup(null, 'schedule', true); } catch (_) {}
+  }
+  setInterval(() => { tick().catch(() => {}); }, TICK).unref();
+
+  /* ---------- status ---------- */
+  async function status () {
+    const c = cfg();
+    const apps = await Promise.all(Object.keys(APPS).map(async id => {
+      const o = { id, label: APPS[id].label, db: APPS[id].db, configured: !!appCfg(id) };
+      if (!o.configured) return o;
+      try {
+        const s = await api(id, 'GET', '/system/status', null, { timeout: 8000 });
+        Object.assign(o, { ok: true, version: s.version || '', dbType: s.databaseType || 'sqLite', dbVersion: s.databaseVersion || '', os: [s.osName, s.osVersion].filter(Boolean).join(' '), docker: !!s.isDocker, appData: s.appData || '' });
+        try { const b = await api(id, 'GET', '/system/backup', null, { timeout: 8000 }); const l = (Array.isArray(b) ? b : []).sort((x, y) => new Date(y.time) - new Date(x.time)); o.ownBackups = l.length; o.lastOwnBackup = l[0] ? new Date(l[0].time).getTime() : 0; } catch (_) {}
+      } catch (e) { o.ok = false; o.error = e.message; }
+      const loc = locate(id);
+      o.folder = loc && loc.db ? { found: true, db: loc.db, how: loc.how } : { found: false, error: loc && loc.error || '', set: c.folders[id] || '' };
+      const m = st.measures[id];
+      o.measure = m && o.folder.found && m.db === o.folder.db ? m : null;
+      o.verdict = o.measure ? verdictOf(o.measure, 15) : null;
+      o.integrity = st.integrity[id] && o.folder.found ? st.integrity[id] : null;
+      return o;
+    }));
+    return { apps, job: job ? Object.assign({}, job) : null, backups: backups(), settings: c, history: st.history.slice(0, 40), dir: DIR };
+  }
+
+  /* ---------- API ---------- */
+  async function handle (rq, res, u, me) {
+    const p = u.pathname;
+    if (!me || me.role !== 'admin') return d.sendJSON(res, 403, { message: 'Admins only' });
+    try {
+      if (p === '/api/admin/arrcare' && rq.method === 'GET') return d.sendJSON(res, 200, await status());
+      const bm = p.match(/^\/api\/admin\/arrcare\/backups\/([^/]+)$/);
+      if (bm) {
+        const n = safeName(decodeURIComponent(bm[1])); if (!n) return d.sendJSON(res, 400, { message: 'Not a backup' });
+        const f = path.join(DIR, n);
+        if (rq.method === 'DELETE') { try { fs.rmSync(f); } catch (_) { return d.sendJSON(res, 404, { message: 'Not found' }); } addHistory({ action: 'delete', title: 'Deleted a backup', ok: true, note: n, who: me.username }); return d.sendJSON(res, 200, { ok: true }); }
+        if (rq.method === 'GET') {
+          let s; try { s = fs.statSync(f); } catch (_) { return d.sendJSON(res, 404, { message: 'Not found' }); }
+          res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': s.size, 'Content-Disposition': 'attachment; filename="' + n + '"', 'Cache-Control': 'no-store' });
+          return fs.createReadStream(f).pipe(res);
+        }
+      }
+      if (rq.method !== 'POST') return false;
+      let b = {}; try { b = JSON.parse((await d.readBody(rq)) || '{}'); } catch (_) {}
+      if (p === '/api/admin/arrcare/backup') { runBackup(Array.isArray(b.apps) ? b.apps : null, me.username); return d.sendJSON(res, 202, { ok: true }); }
+      if (p === '/api/admin/arrcare/defrag') { runDefrag(String(b.app || ''), me.username, b.backupFirst != null ? !!b.backupFirst : cfg().backupBeforeDefrag); return d.sendJSON(res, 202, { ok: true }); }
+      if (p === '/api/admin/arrcare/measure') {
+        const id = String(b.app || ''); if (!APPS[id] || !locate(id) || !locate(id).db) return d.sendJSON(res, 400, { message: 'MEDIARR can’t reach that app’s data folder' });
+        startJob('measure', 'Measuring ' + APPS[id].label + '’s database', async () => { await measure(id, 'manual'); });
+        return d.sendJSON(res, 202, { ok: true });
+      }
+      if (p === '/api/admin/arrcare/integrity') {
+        const id = String(b.app || ''); const loc = APPS[id] && locate(id); if (!loc || !loc.db) return d.sendJSON(res, 400, { message: 'MEDIARR can’t reach that app’s data folder' });
+        startJob('integrity', 'Checking ' + APPS[id].label + '’s database', async () => {
+          const r = await runWorker({ job: 'integrity', db: loc.db }, null, 2 * 3600000);
+          st.integrity[id] = Object.assign(r, { at: Date.now() }); save();
+          addHistory({ action: 'integrity', app: id, title: 'Checked ' + APPS[id].label + '’s database', ok: r.ok, note: r.ok ? 'No damage found' : (r.count || r.problems.length) + ' problems: ' + r.problems.slice(0, 2).join('; ') });
+        });
+        return d.sendJSON(res, 202, { ok: true });
+      }
+      if (p === '/api/admin/arrcare/settings') {
+        const c = d.readConfig(), cur = cfg();
+        if (['off', 'daily', 'weekly'].includes(b.schedule)) cur.schedule = b.schedule;
+        if (b.keep != null && [3, 5, 7, 10, 14, 30, 60].includes(Number(b.keep))) cur.keep = Number(b.keep);
+        if (b.removeFromApps != null) cur.removeFromApps = !!b.removeFromApps;
+        if (b.backupBeforeDefrag != null) cur.backupBeforeDefrag = !!b.backupBeforeDefrag;
+        if (b.copyTo !== undefined) {
+          const v = String(b.copyTo || '').trim();
+          if (v) { try { writableDir(v); } catch (e) { return d.sendJSON(res, 400, { message: 'MEDIARR can’t write to ' + v + ': ' + e.message }); } }
+          cur.copyTo = v;
+        }
+        if (b.folders && typeof b.folders === 'object') for (const id of Object.keys(APPS)) if (b.folders[id] !== undefined) {
+          const v = String(b.folders[id] || '').trim();
+          if (v && !resolveDb(id, v)) return d.sendJSON(res, 400, { message: APPS[id].db + ' isn’t in that folder. Point it at ' + APPS[id].label + '’s data folder (the one with config.xml).' });
+          cur.folders[id] = v;
+        }
+        c.arrCare = cur; d.writeConfig(c); prune();
+        return d.sendJSON(res, 200, { ok: true, settings: cur });
+      }
+      return false;
+    } catch (e) { return d.sendJSON(res, e.status || 400, { message: e.message }); }
+  }
+  return { handle, status, writeZip };
+}
+const fmtBytes = n => { n = Number(n) || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + ' ' + u[i]; };
+const pct = x => x == null ? '?' : Math.round(x * 100) + '%';
+
+module.exports = { createArrCare, writeZip, APPS };
