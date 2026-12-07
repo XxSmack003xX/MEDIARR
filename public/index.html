@@ -284,6 +284,10 @@
   .studio-card{display:flex;align-items:center;gap:11px;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 15px;cursor:pointer;color:var(--txt);font-family:inherit;transition:.18s}
   .studio-card:hover{transform:translateY(-3px);border-color:var(--gold);box-shadow:var(--shadow)}
   .studio-ic{font-size:20px;flex:none}
+  .studio-card .hol-tx{display:grid;gap:1px;min-width:0}.studio-card .hol-when{font-size:12px;color:var(--muted);font-weight:500}
+  .studio-card.soon{border-color:color-mix(in srgb,var(--gold) 55%,var(--line));background:color-mix(in srgb,var(--gold) 8%,var(--panel))}.studio-card.soon .hol-when{color:var(--gold);font-weight:700}
+  .holbanner{display:flex;align-items:center;gap:12px;margin:0 0 16px;padding:12px 16px;border:1px solid color-mix(in srgb,var(--gold) 45%,var(--line));border-radius:12px;background:color-mix(in srgb,var(--gold) 8%,var(--panel));cursor:pointer;color:var(--txt);font-family:inherit;width:100%;text-align:left}
+  .holbanner:hover{border-color:var(--gold)}.holbanner .ic{font-size:24px}.holbanner b{display:block}.holbanner span{color:var(--muted);font-size:13px}
   .studio-nm{font-weight:700;font-size:14px;line-height:1.25}
   .fav-btn{position:absolute;top:8px;right:8px;z-index:3;background:rgba(0,0,0,.55);border:none;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:15px;line-height:1;color:#fff;transition:.15s;backdrop-filter:blur(3px)}
   .fav-btn:hover{transform:scale(1.12);background:rgba(0,0,0,.75)}
@@ -842,6 +846,7 @@
       <button data-mode="person">👤 Person</button>
       <button data-mode="year">📅 Year</button>
       <button data-mode="genre">🎭 Genre</button>
+      <button data-mode="holiday">🎄 Holiday</button>
       <button data-mode="studio">🏢 Studio</button>
       <button data-mode="music" style="display:none">🎵 Music</button>
     </div>
@@ -1447,6 +1452,7 @@
 <script src="/playback.js"></script>
 <script src="/v160.js"></script>
 <script src="/nav.js"></script>
+<script src="/holidays.js"></script>
 <script>window.MEDIARR_HUB_IN_MENU = true;   /* 2.3: the hub opens from the menu + bell, no floating button */</script>
 <script>
 let config = null;            // sanitized config from server
@@ -1476,6 +1482,7 @@ let mode = 'title';           // 'title' | 'person'
 let currentCredits = [];      // filmography of selected person
 let currentPerson = null;     // {id, name, profile_path}
 let lastPeople = [];          // last person-search results
+let holidayState = { id:null, name:'', icon:'', ids:[], sort:'popular', year:'all', family:false, movie:{page:0,total:1,done:false}, tv:{page:0,total:1,done:false}, items:[], keys:new Set() };
 let genreState = { id:null, name:'', tvId:null, year:'all', movie:{page:0,total:1,done:false}, tv:{page:0,total:1,done:false}, items:[], keys:new Set() };
 let genreList = null;
 let yearState = { year:null, movie:{page:0,total:1,done:false}, tv:{page:0,total:1,done:false}, items:[], keys:new Set() };
@@ -2330,6 +2337,14 @@ async function autoAddCurrent(btn){
       else if(currentFilter==='series') list=list.filter(i=>i.media_type==='tv');
       items=list.filter(i=>!libByTmdb(i.media_type,i.id)).map(i=>({kind:i.media_type==='tv'?'series':'movie',tmdbId:i.id,title:i.title||i.name}));
       label=genreState.name+(genreState.year==='all'?'':' '+genreState.year);
+    } else if(mode==='holiday'&&holidayState.id){
+      let g=0; while(((currentFilter!=='series'&&!holidayState.movie.done)||(currentFilter!=='movie'&&!holidayState.tv.done))&&g<40){ await loadHolidayPages(); g++; }
+      renderHolidayResults();
+      let list=holidayState.items;
+      if(currentFilter==='movie') list=list.filter(i=>i.media_type==='movie');
+      else if(currentFilter==='series') list=list.filter(i=>i.media_type==='tv');
+      items=list.filter(i=>!libByTmdb(i.media_type,i.id)).map(i=>({kind:i.media_type==='tv'?'series':'movie',tmdbId:i.id,title:i.title||i.name}));
+      label=holidayState.name+(holidayState.year==='all'?'':' '+holidayState.year);
     } else if(mode==='studio'){
       let g=0; while(!studioState.done&&g<40){ await loadStudioPages(); g++; }
       renderStudioResults();
@@ -3170,6 +3185,7 @@ document.querySelectorAll('.modeswitch button').forEach(b=>{
     b.classList.add('active'); mode = b.dataset.mode;
     if(window.MEDIARRNav) MEDIARRNav.viewChanged();
     qInput.placeholder = mode==='genre' ? 'Filter genres…'
+      : mode==='holiday' ? 'Holiday, e.g. Christmas, Halloween, New Year’s…'
       : mode==='person' ? 'Search by actor or director…'
       : mode==='year' ? 'Enter a year, e.g. 1999'
       : mode==='studio' ? 'Search by studio, e.g. Pixar'
@@ -3181,6 +3197,8 @@ document.querySelectorAll('.modeswitch button').forEach(b=>{
       ? 'Find an artist or album, then add it to Lidarr.'
       : mode==='genre'
       ? 'Pick a genre, then narrow it to a single year or browse all years.'
+      : mode==='holiday'
+      ? 'Pick a holiday, or type one, to see movies and shows themed around it.'
       : mode==='person'
       ? 'Search a person, pick them, then add any of their movies or shows.'
       : mode==='year'
@@ -3200,6 +3218,7 @@ document.querySelectorAll('.modeswitch button').forEach(b=>{
       return;
     }
     if(mode==='genre'){ showGenres(v); return; }
+    if(mode==='holiday'){ holidayFromText(v); return; }
     if(mode==='music'){ if(v.length>=2) searchMusic(v); else musicEmpty(); return; }
     if(v.length>=2) triggerSearch(v);
     else if(mode==='person') showPopularPeople();
@@ -3214,6 +3233,7 @@ document.querySelectorAll('.filters:not(.modeswitch) button').forEach(b=>{
     if(mode==='person' && currentPerson){ renderFilmography(); return; }            // re-filter loaded filmography
     if(mode==='studio' && studioState.query){ renderStudioResults(); return; }      // studio = movies, just re-render
     if(mode==='genre' && genreState.name){ renderGenreResults(); return; }          // re-filter loaded genre results
+    if(mode==='holiday' && holidayState.id){ renderHolidayResults(); return; }      // re-filter loaded holiday results
     if(qInput.value.trim().length>=2){ triggerSearch(qInput.value.trim()); return; }
     if(mode==='title' && homeItems){ renderHome(); return; }                        // re-filter the home feed
   };
@@ -3232,6 +3252,7 @@ qInput.addEventListener('input', ()=>{
     return;
   }
   if(mode==='genre'){ searchTimer = setTimeout(()=>showGenres(v), 250); return; }   // filter the genre list
+  if(mode==='holiday'){ searchTimer = setTimeout(()=>holidayFromText(v), 400); return; }   // filter the holidays, or open the one typed
   if(mode==='music'){ if(v.length>=2) searchTimer = setTimeout(()=>searchMusic(v), 400); else musicEmpty(); return; }
   if(v.length<2){ if(mode==='person') showPopularPeople(); else showHome(); return; }
   searchTimer = setTimeout(()=>triggerSearch(v), 350);
@@ -3599,7 +3620,7 @@ document.getElementById('brandHome').addEventListener('click', e=>{
 });
 document.getElementById('navHome').onclick=()=>goHome();
 
-const NAV_MODES = ['title','person','year','genre','studio','music'];
+const NAV_MODES = ['title','person','year','genre','holiday','studio','music'];
 function currentView(){ return { mode, q: qInput.value.trim() }; }
 function viewParams(v){ const o={}; if(v && v.mode && v.mode!=='title') o.mode=v.mode; if(v && v.q) o.q=v.q; return o; }
 function navUrl(params){
@@ -3664,6 +3685,7 @@ function triggerSearch(q){
   if(mode==='year') return /^\d{4}$/.test(q) ? discoverByYear(q) : undefined;
   if(mode==='studio') return searchStudio(q);
   if(mode==='genre') return showGenres(q);
+  if(mode==='holiday') return holidayFromText(q);
   return mode==='person' ? searchPerson(q) : doSearch(q);
 }
 
@@ -3737,7 +3759,7 @@ function renderResults(metas){
     // only repaint if we're still showing this exact title-search result set
     if(mode==='title' && lastSearch===metas && liveIds.at!==_liveStamp){ _liveStamp=liveIds.at; renderResults(metas); }
   }).catch(()=>{});
-  if(!metas.length){ results.innerHTML='<div class="state"><div class="big">No results</div>Try a different title.</div>'; return; }
+  if(!metas.length){ results.innerHTML='<div class="state"><div class="big">No results</div>Try a different title.</div>'; { const hb=holidayBanner(qInput.value.trim()); if(hb) results.prepend(hb); } return; }
   let list = metas;
   if(hideAdded) list = list.filter(m=>!isAddedCin(m));
   if(!list.length){ results.innerHTML='<div class="state"><div class="big">All set</div>Every match is already in your library. Toggle off “Hide added” to see them.</div>'; return; }
@@ -3765,7 +3787,7 @@ function renderResults(metas){
     if(m.type==='series' && String(m.id||'').startsWith('tmdb:')) card.dataset.tmdbkey='series:'+String(m.id).slice(5);
     grid.appendChild(card);
   });
-  results.innerHTML=''; results.appendChild(grid);
+  results.innerHTML=''; { const hb=holidayBanner(qInput.value.trim()); if(hb) results.appendChild(hb); } results.appendChild(grid);
   verifyTmdbCards(results);
   { const w=document.createElement('div'); w.style.cssText='text-align:center;margin-top:24px'; w.appendChild(autoAddButton()); results.appendChild(w); }
 }
@@ -4016,6 +4038,112 @@ function renderGenreResults(){
   results.appendChild(wrap);
   document.getElementById('backToGenres').onclick=()=>{ genreState.name=''; genreState.id=null; showGenres(qInput.value.trim()); };
   document.getElementById('genreYear').onchange=e=> pickGenre(genreState.name, e.target.value);
+}
+
+/* ---------- holidays (2.26): movies & shows themed around a holiday, by TMDB keyword ---------- */
+function holidayFromText(v){
+  const H=window.MediarrHolidays; if(!H) return;
+  const id=H.exact(v);
+  if(id){ if(holidayState.id!==id) pickHoliday(id); else renderHolidayResults(); return; }
+  holidayState.id=null; showHolidays(v);
+}
+function showHolidays(filter){
+  if(!isConfigured('tmdb')){
+    results.innerHTML = `<div class="state"><div class="big">TMDB key needed</div>Holiday browsing uses TMDB. <a href="#" onclick="openSettings(false);return false;">Add a free TMDB API key</a> in Settings.</div>`;
+    return;
+  }
+  const H=window.MediarrHolidays;
+  let list=H.list(new Date());
+  const f=(filter||'').trim();
+  if(f.length>=2){ const ids=H.match(f); list=list.filter(h=>ids.includes(h.id)); }
+  if(!list.length){ results.innerHTML='<div class="state"><div class="big">No holiday matches that</div>Try Christmas, Halloween, New Year’s, Thanksgiving, Easter…</div>'; return; }
+  let html='<div class="listhead">Holidays · movies & shows themed around them · the next one first</div><div class="studio-grid">';
+  list.forEach(h=>{
+    html+=`<button class="studio-card${h.soon?' soon':''}" data-holiday="${h.id}"><span class="studio-ic">${h.icon}</span><span class="hol-tx"><span class="studio-nm">${esc(h.name)}</span><span class="hol-when">${h.soon?'Coming up · ':''}${esc(h.when)}</span></span></button>`;
+  });
+  html+='</div>';
+  results.innerHTML=html;
+  results.querySelectorAll('[data-holiday]').forEach(b=> b.onclick=()=>pickHoliday(b.dataset.holiday));
+}
+async function pickHoliday(id, opts){
+  const H=window.MediarrHolidays, h=H&&H.get(id); if(!h) return;
+  if(!isConfigured('tmdb')) return showHolidays('');
+  opts=opts||{};
+  const keep=holidayState.id===id;
+  holidayState = { id:h.id, name:h.name, icon:h.icon, ids:[], sort:opts.sort||(keep?holidayState.sort:'popular'), year:opts.year||(keep?holidayState.year:'all'), family:opts.family!=null?opts.family:(keep?holidayState.family:false),
+                   movie:{page:0,total:1,done:false}, tv:{page:0,total:1,done:false}, items:[], keys:new Set() };
+  results.innerHTML='<div class="state"><div class="spinner"></div>Finding '+esc(h.name)+' movies & shows…</div>';
+  try{
+    holidayState.ids = await H.keywordIds(h.id, tmdb);
+    if(holidayState.id!==h.id) return;
+    if(!holidayState.ids.length){ results.innerHTML='<div class="state"><div class="big">Couldn’t look up '+esc(h.name)+'</div>TMDB didn’t answer. Try again in a moment.</div>'; return; }
+    await loadHolidayPages(); renderHolidayResults();
+  }catch(e){ searchFailedState(e); }
+}
+async function loadHolidayPages(){
+  const H=window.MediarrHolidays, want=holidayState.id;
+  for(const type of ['movie','tv']){
+    const st=holidayState[type]; if(st.done) continue;
+    const page=st.page+1;
+    const data=await tmdb(H.discover(type, holidayState.ids, page, holidayState));
+    if(holidayState.id!==want) return;
+    st.page=page; st.total=Math.min(data.total_pages||1,500); if(page>=st.total) st.done=true;
+    (data.results||[]).forEach(r=>{
+      if(!r.poster_path) return;
+      const key=type+':'+r.id;
+      if(!holidayState.keys.has(key)){ holidayState.keys.add(key); holidayState.items.push({ ...r, media_type:type }); }
+    });
+  }
+  const by = holidayState.sort==='rated' ? (a,b)=>(b.vote_average||0)-(a.vote_average||0)
+    : holidayState.sort==='new' ? (a,b)=>String(b.release_date||b.first_air_date||'').localeCompare(String(a.release_date||a.first_air_date||''))
+    : (a,b)=>(b.popularity||0)-(a.popularity||0);
+  holidayState.items.sort(by);
+}
+function renderHolidayResults(){
+  let items = holidayState.items;
+  if(currentFilter==='movie') items = items.filter(i=>i.media_type==='movie');
+  else if(currentFilter==='series') items = items.filter(i=>i.media_type==='tv');
+  if(hideAdded) items = items.filter(i=>!tmdbItemAdded(i));
+  const sorts=[['popular','Most popular'],['rated','Highest rated'],['new','Newest']];
+  const head = `<div class="filmhead"><div><h2>${holidayState.icon} ${esc(holidayState.name)}</h2><div class="sub">${items.length} title${items.length===1?'':'s'} · movies & shows tagged ${esc(holidayState.name)} on TMDB${holidayState.year==='all'?'':' · '+esc(String(holidayState.year))}</div></div>
+      <button class="btn btn-ghost" id="backToHolidays">← All holidays</button></div>
+    <div class="genrebar"><span class="gb-l">Sort</span><select id="holSort">${sorts.map(([v,l])=>`<option value="${v}"${holidayState.sort===v?' selected':''}>${l}</option>`).join('')}</select>
+      <span class="gb-l">Year</span><select id="holYear">${(()=>{const now=new Date().getFullYear();let o=`<option value="all"${holidayState.year==='all'?' selected':''}>All years</option>`;for(let y=now+1;y>=1930;y--)o+=`<option value="${y}"${String(holidayState.year)===String(y)?' selected':''}>${y}</option>`;return o;})()}</select>
+      <label class="small" style="display:inline-flex;gap:6px;align-items:center;color:var(--muted);cursor:pointer"><input type="checkbox" id="holFamily"${holidayState.family?' checked':''}> Family & kids only</label></div>`;
+  results.innerHTML = head;
+  if(!items.length){
+    results.insertAdjacentHTML('beforeend','<div class="state">Nothing found'+(holidayState.year==='all'?'':' from '+esc(String(holidayState.year)))+(holidayState.family?' for families':'')+'.</div>');
+  } else {
+    const grid = document.createElement('div'); grid.className='grid';
+    items.forEach(i=> grid.appendChild(tmdbCard(i)));
+    results.appendChild(grid);
+    verifyTmdbCards(results);
+  }
+  const moreMovies = currentFilter!=='series' && !holidayState.movie.done;
+  const moreTv = currentFilter!=='movie' && !holidayState.tv.done;
+  const wrap = document.createElement('div'); wrap.style.cssText='text-align:center;margin-top:24px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap';
+  if(moreMovies || moreTv){
+    const b1=document.createElement('button'); b1.className='btn btn-ghost'; b1.textContent='Load more';
+    b1.onclick=async()=>{ b1.disabled=true; b1.textContent='Loading…'; try{ await loadHolidayPages(); renderHolidayResults(); }catch(e){ b1.disabled=false; b1.textContent='Load more'; } };
+    const b2=document.createElement('button'); b2.className='btn btn-gold'; b2.textContent='Show all';
+    b2.onclick=async()=>{ b2.disabled=true; b2.textContent='Loading all…'; let g=0; try{ while(((currentFilter!=='series'&&!holidayState.movie.done)||(currentFilter!=='movie'&&!holidayState.tv.done))&&g<40){ await loadHolidayPages(); g++; } renderHolidayResults(); }catch(e){ b2.disabled=false; b2.textContent='Show all'; } };
+    wrap.appendChild(b1); wrap.appendChild(b2);
+  }
+  wrap.appendChild(autoAddButton());
+  results.appendChild(wrap);
+  document.getElementById('backToHolidays').onclick=()=>{ holidayState.id=null; qInput.value=''; showHolidays(''); };
+  document.getElementById('holSort').onchange=e=> pickHoliday(holidayState.id, { sort:e.target.value });
+  document.getElementById('holYear').onchange=e=> pickHoliday(holidayState.id, { year:e.target.value });
+  document.getElementById('holFamily').onchange=e=> pickHoliday(holidayState.id, { family:e.target.checked });
+}
+/* a plain title search for a holiday ("christmas", "halloween movies") offers the holiday's list */
+function holidayBanner(q){
+  const H=window.MediarrHolidays; if(!H || !isConfigured('tmdb')) return null;
+  const id=H.exact(q); const h=id&&H.get(id); if(!h) return null;
+  const b=document.createElement('button'); b.type='button'; b.className='holbanner';
+  b.innerHTML=`<span class="ic">${h.icon}</span><span><b>See all ${esc(h.name)} movies & shows</b><span>Everything themed around ${esc(h.name)}, not just titles with the word in them</span></span>`;
+  b.onclick=()=>{ const hb=document.querySelector('.modeswitch button[data-mode="holiday"]'); qInput.value=h.name; if(hb) hb.click(); };
+  return b;
 }
 
 async function discoverByYear(year){
@@ -5090,6 +5218,8 @@ function rerenderCurrentView(){
   else if(mode==='studio' && studioState.query) renderStudioResults();
   else if(mode==='genre' && genreState.name) renderGenreResults();
   else if(mode==='genre') showGenres(qInput.value.trim());
+  else if(mode==='holiday' && holidayState.id) renderHolidayResults();
+  else if(mode==='holiday') showHolidays(qInput.value.trim());
   else if(mode==='person' && currentPerson) renderFilmography();
   else if(mode==='person') renderPeople();
   else if(lastSearch.length && qInput.value.trim().length>=2) renderResults(lastSearch);

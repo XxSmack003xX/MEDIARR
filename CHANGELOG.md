@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.26.0
+
+### Holiday search
+
+- **New 🎄 Holiday search mode** (desktop next to Genre, phone next to Studio): movies and shows themed around **New Year's, Lunar New Year, Valentine's Day, St. Patrick's Day, Easter, Mother's Day, Father's Day, Fourth of July, Halloween, Day of the Dead, Diwali, Thanksgiving, Hanukkah, Christmas and Kwanzaa**. The next holiday comes first; those within about six weeks are marked **Coming up** with a countdown (Easter, Mother's Day, Father's Day and Thanksgiving are worked out for each year).
+- **Uses the same search as everything else**: a TMDB discover by the holiday's keywords (for example Christmas, Christmas Eve, Santa Claus, Christmas tree), shown in the same result cards with the All / Movies / TV filter, Hide added, in-library checks, Add to Radarr/Sonarr, Load more, Show all and Auto add all. Desktop adds sort (most popular, highest rated, newest), year and **Family & kids only**.
+- **Type it**: typing narrows the holidays, and a holiday's name or a common way of saying it ("xmas", "spooky", "new years", "4th of july", "turkey day", "halloween movies") opens it. A plain title search for a holiday shows a **See all … movies & shows** banner above the title results. Links like `/?mode=holiday&q=halloween` open a holiday directly.
+- Keywords are looked up on TMDB once by name and remembered in the browser. Needs a TMDB key, like Genre and Year.
+
 ## 2.25.1
 
 ### Fixed
