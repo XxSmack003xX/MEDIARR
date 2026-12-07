@@ -161,6 +161,7 @@
         <button class="btn btn-outline-gold" data-mode="person">👤 Person</button>
         <button class="btn btn-outline-gold" data-mode="year">📅 Year</button>
         <button class="btn btn-outline-gold" data-mode="studio">🏢 Studio</button>
+        <button class="btn btn-outline-gold" data-mode="holiday">🎄 Holiday</button>
       </div>
       <div class="form-check form-switch mt-2 mb-0">
         <input class="form-check-input" type="checkbox" id="hideAdded">
@@ -293,6 +294,7 @@
 <script src="/playback.js"></script>
 <script src="/v160.js"></script>
 <script src="/nav.js"></script>
+<script src="/holidays.js"></script>
 <script>window.MEDIARR_HUB_IN_MENU = true;</script>
 <script>
 const TMDB_IMG='https://image.tmdb.org/t/p/w342';
@@ -326,7 +328,7 @@ function permChecksM(c, idPrefix){
 }
 let hideAdded=false, lastItems=[], lastLabel='';
 let lib={ movieImdb:new Set(), movieTmdb:new Set(), seriesImdb:new Set(), seriesTvdb:new Set() };
-let yearState=null, studioState=null, personState=null, homeState=null;
+let yearState=null, studioState=null, personState=null, homeState=null, holidayStateM=null;
 let kindFilter='all', pager=null;
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -585,7 +587,7 @@ MEDIARRNav.init({
 function setKindFilter(k){ kindFilter=k; document.querySelectorAll('#kindFilter button').forEach(x=>x.classList.toggle('active', x.dataset.kind===k)); }
 document.querySelectorAll('.seg button').forEach(b=>{
   b.onclick=()=>{ document.querySelectorAll('.seg button').forEach(x=>x.classList.remove('active')); b.classList.add('active'); mode=b.dataset.mode;
-    $('q').placeholder = mode==='person'?'Actor or director…':mode==='year'?'Year, e.g. 1999':mode==='studio'?'Studio, e.g. Pixar':'Search movies & TV…';
+    $('q').placeholder = mode==='person'?'Actor or director…':mode==='year'?'Year, e.g. 1999':mode==='studio'?'Studio, e.g. Pixar':mode==='holiday'?'Holiday, e.g. Christmas, Halloween…':'Search movies & TV…';
     $('q').setAttribute('inputmode', mode==='year'?'numeric':'text');
     setKindFilter('all');
     $('kindFilter').style.display = (mode==='studio') ? 'none' : '';   // studio is movies-only
@@ -600,6 +602,7 @@ function run(immediate){
   if(mode==='year'){ if(/^\d{4}$/.test(q)) discoverYear(q); else state('Type a 4-digit year like 1999.'); return; }
   if(mode==='studio'){ if(q.length>=2) searchStudio(q); else showTopStudiosM(); return; }
   if(mode==='person'){ if(q.length>=2) searchPerson(q); else showPopularPeopleM(); return; }
+  if(mode==='holiday'){ holidayFromTextM(q); return; }
   if(q.length<2){ showHome(); return; }
   searchTitle(q);
 }
@@ -739,6 +742,57 @@ async function loadStudioPages(){ if(studioState.done)return; const page=studioS
   lastItems=studioState.items;
 }
 
+/* ---------- holidays (2.26): movies & shows themed around a holiday, by TMDB keyword ---------- */
+function holidayFromTextM(v){
+  const H=window.MediarrHolidays; if(!H) return;
+  const id=H.exact(v);
+  if(id){ if(!holidayStateM||holidayStateM.id!==id) pickHolidayM(id); else { pager={ hasMore:holidayMoreM, loadMore:loadHolidayPagesM }; renderItems(holidayStateM.items, holidayStateM.label); } return; }
+  holidayStateM=null; showHolidaysM(v);
+}
+function showHolidaysM(filter){
+  if(!isConfigured('tmdb')){ pager=null; return state('Holidays need a TMDB key (Settings).'); }
+  pager=null; $('more').innerHTML='';
+  const H=window.MediarrHolidays;
+  let list=H.list(new Date());
+  const f=(filter||'').trim();
+  if(f.length>=2){ const ids=H.match(f); list=list.filter(h=>ids.includes(h.id)); }
+  if(!list.length) return state('No holiday matches that. Try Christmas, Halloween, New Year’s, Thanksgiving, Easter…');
+  let html='<div class="col-12"><div class="text-secondary small fw-bold text-uppercase mb-2">Holidays · the next one first · tap to browse</div></div>';
+  list.forEach(h=>{ html+='<div class="col-6 mb-2"><button class="btn '+(h.soon?'btn-gold':'btn-outline-gold')+' btn-sm w-100 text-start" data-holiday="'+h.id+'" style="line-height:1.25;padding:.45rem .6rem"><span style="font-size:1.1rem">'+h.icon+'</span> <b>'+esc(h.name)+'</b><br><span class="small" style="opacity:.8">'+(h.soon?'Coming up · ':'')+esc(h.when)+'</span></button></div>'; });
+  $('results').innerHTML=html;
+  $('results').querySelectorAll('[data-holiday]').forEach(b=> b.onclick=()=>pickHolidayM(b.dataset.holiday));
+}
+const holidayMoreM=()=>!!holidayStateM&&((kindFilter!=='series'&&!holidayStateM.movie.done)||(kindFilter!=='movie'&&!holidayStateM.tv.done));
+async function pickHolidayM(id){
+  const H=window.MediarrHolidays, h=H&&H.get(id); if(!h) return;
+  if(!isConfigured('tmdb')){ pager=null; return state('Holidays need a TMDB key (Settings).'); }
+  spinner('Finding '+h.name+' movies & shows…');
+  holidayStateM={ id:h.id, label:h.icon+' '+esc(h.name)+' · movies & TV', ids:[], movie:{page:0,total:1,done:false}, tv:{page:0,total:1,done:false}, items:[], keys:new Set() };
+  try{
+    holidayStateM.ids=await H.keywordIds(h.id, tmdb);
+    if(!holidayStateM||holidayStateM.id!==h.id) return;
+    if(!holidayStateM.ids.length){ pager=null; return failState('Couldn’t look up '+esc(h.name)+' on TMDB.'); }
+    await loadHolidayPagesM();
+    pager={ hasMore:holidayMoreM, loadMore:loadHolidayPagesM };
+    renderItems(holidayStateM.items, holidayStateM.label);
+  }catch(e){ pager=null; failState('Search failed: '+esc(e.message)); }
+}
+async function loadHolidayPagesM(){
+  const H=window.MediarrHolidays, S=holidayStateM; if(!S) return;
+  for(const type of ['movie','tv']){ const st=S[type]; if(st.done) continue;
+    const page=st.page+1; const d=await tmdb(H.discover(type, S.ids, page, {}));
+    st.page=page; st.total=Math.min(d.total_pages||1,500); if(page>=st.total)st.done=true;
+    (d.results||[]).forEach(r=>{ if(!r.poster_path)return; const key=type+':'+r.id; if(!S.keys.has(key)){ S.keys.add(key); S.items.push(tmdbItem(r,type==='movie'?'movie':'series')); } });
+  }
+  S.items.sort((a,b)=>(b._pop||0)-(a._pop||0)); lastItems=S.items;
+}
+/* a plain title search for a holiday ("christmas", "halloween movies") offers the holiday's list */
+function holidayBannerM(query){
+  const H=window.MediarrHolidays; if(!H||!isConfigured('tmdb')) return '';
+  const id=H.exact(query), h=id&&H.get(id); if(!h) return '';
+  return '<div class="col-12 mb-2"><button class="btn btn-outline-gold w-100 text-start" id="holBannerM" data-holiday="'+h.id+'" style="line-height:1.3"><span style="font-size:1.2rem">'+h.icon+'</span> <b>See all '+esc(h.name)+' movies & shows</b><br><span class="small text-secondary">Everything themed around '+esc(h.name)+', not just titles with the word in them</span></button></div>';
+}
+
 /* ---------- render ---------- */
 let _liveStampM=0;
 function renderItems(items,label){
@@ -754,6 +808,8 @@ function paint(){
   const head = lastLabel ? ('<div class="col-12"><div class="text-secondary small mb-1 mt-1">'+lastLabel+' · '+filtered.length+' shown'+(removed>0?(' · '+removed+' filtered out'):'')+'</div></div>') : '';
   if(!filtered.length){ $('results').innerHTML=head+'<div class="col-12"><div class="state">'+(lastItems.length?'Nothing matches this filter.':'Nothing found.')+'</div></div>'; }
   else { $('results').innerHTML = head + filtered.map(cardHtml).join(''); bindCards(filtered); }
+  if(mode==='title' && q && q.length>=3){ const hb=holidayBannerM(q); if(hb){ $('results').insertAdjacentHTML('afterbegin', hb); const b=$('holBannerM'); if(b) b.onclick=()=>{ const id=b.dataset.holiday, h=window.MediarrHolidays.get(id); $('q').value=h?h.name:''; const sb=document.querySelector('.seg button[data-mode="holiday"]'); if(sb) sb.click(); }; } }
+  if(mode==='holiday' && holidayStateM && lastItems===holidayStateM.items){ $('results').insertAdjacentHTML('afterbegin','<div class="col-12 mb-1"><button class="btn btn-sm btn-outline-secondary" id="holBackM">← All holidays</button></div>'); $('holBackM').onclick=()=>{ holidayStateM=null; $('q').value=''; showHolidaysM(''); }; }
   // Load more
   const more=$('more');
   if(pager && pager.hasMore && pager.hasMore()){

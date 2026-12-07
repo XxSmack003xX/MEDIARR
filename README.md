@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.26
+
+- **Holiday search**: a new 🎄 **Holiday** search mode finds movies and shows themed around Christmas, Halloween, New Year's, Thanksgiving, Easter, Valentine's Day and more, with the next holiday first. Typing a holiday (even "xmas" or "spooky") opens it, and a title search for one offers its full list. See [Holiday search](#holiday-search).
+
 ## MEDIARR 2.25
 
 - **Zipped Radarr & Sonarr backups**: one click (or every night or week) has Radarr, Sonarr and Lidarr each make a fresh backup, and MEDIARR packs them into one ZIP you can download, keep and copy to another drive.
@@ -243,7 +247,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.25.1-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.26.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -262,7 +266,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.25.1 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.26.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -342,7 +346,7 @@ This README is written against the **v2.25.1 source in this repository**. Featur
 ### Discovery and requests
 
 - Search movies and TV shows.
-- Search by **title**, **person**, **year**, or **studio** when TMDB is configured.
+- Search by **title**, **person**, **year**, **genre**, **holiday** (Christmas, Halloween, New Year's…) or **studio** when TMDB is configured.
 - Browse recently released titles.
 - View cast, crew, overview, artwork, related titles, and similar recommendations.
 - See whether a title is already present in Radarr/Sonarr before adding it.
@@ -676,6 +680,7 @@ TMDB is optional, but several of MEDIARR's richest discovery features depend on 
 
 - Person searches.
 - Year discovery.
+- Genre and holiday discovery.
 - Studio discovery.
 - Rich metadata.
 - Recommendations/similar titles.
@@ -1009,6 +1014,18 @@ Search an actor or director and browse their filmography. Result cards identify 
 ### Year search
 
 Enter a four-digit year to browse titles released in that year.
+
+### Holiday search
+
+**🎄 Holiday** (next to Genre) finds movies and shows themed around a holiday:
+
+New Year's · Lunar New Year · Valentine's Day · St. Patrick's Day · Easter · Mother's Day · Father's Day · Fourth of July · Halloween · Day of the Dead · Diwali · Thanksgiving · Hanukkah · Christmas · Kwanzaa
+
+The list starts with the next holiday, and those coming up within about six weeks are marked **Coming up** with how many days away they are. Pick one, or type it: what you type narrows the list, and a holiday's name or a common way of saying it opens it straight away ("xmas", "santa", "spooky", "new years", "4th of july", "turkey day", "valentines", "chinese new year", "halloween movies"…).
+
+Results are movies and TV shows TMDB has tagged with that holiday's keywords (for Christmas: Christmas, Christmas Eve, Santa Claus, Christmas tree, Christmas carol and more), so they're themed around it, not just titles with the word in them. They work like every other search: the All / Movies / TV filter, **Hide added**, the in-library check, **Add to Radarr/Sonarr**, **Load more**, **Show all** and **Auto add all**. Sort by **most popular**, **highest rated** or **newest**, narrow to a **year**, or show **family & kids** titles only.
+
+A plain title search for a holiday ("christmas") also shows a **See all Christmas movies & shows** banner above the title results. Holiday search needs a TMDB key; the keywords are looked up once and remembered. A link such as `/?mode=holiday&q=halloween` opens a holiday directly.
 
 ### Studio search
 
@@ -2607,6 +2624,7 @@ MEDIARR/
 │   ├── vlinks.js                # Direct movie and TV links: share window and key manager
 │   ├── playback.js              # Playback engine: direct play, converted stream or live conversion, with fallbacks
 │   ├── health.js                # Unplayable media page: dead movies and episodes, and their repair
+│   ├── holidays.js              # Holiday search: holidays, their dates and TMDB keywords (desktop and phone)
 │   ├── arrcare.js               # Radarr & Sonarr maintenance page: backups and defragmenting
 │   ├── history.js               # Watch history page: watching now, overview, history, CSV, settings
 │   ├── plexcare.js              # Plex maintenance page: database health, optimize, cleanups, settings
