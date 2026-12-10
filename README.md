@@ -4,7 +4,7 @@
 
 ## MEDIARR 2.27
 
-- **Download guard**: checks what Radarr and Sonarr download through SABnzbd and removes the ones they can't import: fake releases with programs in them, password-protected ones, ones with no video, and ones named for a different movie or episode. Radarr or Sonarr blocklists the release and grabs another. See [Download guard](#download-guard).
+- **Download guard**: checks what Radarr and Sonarr download through SABnzbd and removes the ones they can't import: fake releases with programs in them, password-protected ones, ones with no video, and ones named for a different movie or episode. Radarr or Sonarr blocklists the release and grabs another. Downloads that are right but blocked over their name ("matched by ID", "unable to parse") are imported instead, the way you would on the Manual Import screen. See [Download guard](#download-guard).
 
 ## MEDIARR 2.26
 
@@ -1978,13 +1978,15 @@ API (admins): `GET /api/admin/arrcare`; `POST /api/admin/arrcare/backup` (`{apps
 | **Not an upgrade** | Radarr/Sonarr won't import it because the file you have is as good | after the wait |
 | **Can't be imported** | any other reason Radarr/Sonarr give for blocking an import | after the wait |
 
+**Fix import** (on by default): when a finished download is blocked only over its name, such as Radarr's "matched to movie by ID, Manual Import required" or "Unable to parse", the guard asks Radarr/Sonarr's Manual Import (`GET /api/v3/manualimport?downloadId=`) what the files are. If they're the movie, or the episodes, that were grabbed, it tells them to import those files (`ManualImport` command, with each file's quality, language and release group), the same as picking them on the Manual Import screen, and the download is listed as **Import fixed**. Season packs import every episode that matches; samples and extras are skipped. It's never used when the files are another movie, show or episode, are only a sample, aren't an upgrade, or have another real objection; those are removed after the wait as usual, and so is one whose import fails. A fix is tried once per download, straight away, without waiting. With **Only show me**, fixable problems get a **Fix import** button.
+
 Downloads with obfuscated (random) names aren't flagged for their name: Radarr and Sonarr know them by their download id and import them fine.
 
 **Removing** goes through Radarr or Sonarr (`DELETE /api/v3/queue` with `removeFromClient`, `blocklist`, and a new search), so it's deleted from SABnzbd with its files, that release is never grabbed again, and they look for another one. Or choose **Only delete it from SABnzbd**. Each removal is listed under **Removed** and sends a notification.
 
-**Settings**: **Remove automatically** (default), **Only show me** (lists problems with **Remove now** and **Leave it**, removes nothing), or **Off**; how it's removed; the wait for name and import problems (2 minutes to 2 hours); and each check on or off. **Check now** runs a check straight away.
+**Settings**: **Remove automatically** (default), **Only show me** (lists problems with **Remove now** and **Leave it**, removes nothing), or **Off**; how it's removed; **Fix imports first**; the wait for name and import problems (2 minutes to 2 hours); and each check on or off. **Check now** runs a check straight away.
 
-API (admins): `GET /api/admin/guard`; `POST /api/admin/guard/run`, `/remove` (`{downloadId}`), `/ignore` (`{downloadId}`), `/settings` (`{mode, action, graceMinutes, checks}`). State is kept in `download-guard.json` in the data folder.
+API (admins): `GET /api/admin/guard`; `POST /api/admin/guard/run`, `/remove` (`{downloadId}`), `/fix` (`{downloadId}`), `/ignore` (`{downloadId}`), `/settings` (`{mode, action, graceMinutes, fixImports, checks}`). State is kept in `download-guard.json` in the data folder.
 
 ## Calendar, health, and activity
 

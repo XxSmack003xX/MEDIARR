@@ -17,6 +17,7 @@ const I={
   warn:sv('<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>',16),
   check:sv('<path d="M5 12l5 5 9-10"/>',16),
   trash:sv('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',14),
+  wrench:sv('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.8-.6-.6-2.8z"/>',14),
   eye:sv('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',14),
   chev:sv('<path d="M9 6l6 6-6 6"/>',14)
 };
@@ -32,7 +33,7 @@ const CSS=`
 .dg-x{margin-left:auto;width:36px;height:36px;border-radius:10px;border:0;background:transparent;color:var(--m);display:grid;place-items:center;cursor:pointer}.dg-x:hover{background:var(--p);color:var(--t)}
 .dg-body{padding:18px 20px 24px;display:grid;gap:16px}
 .dg-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 13px;border-radius:10px;border:1px solid var(--l);background:var(--p2);color:var(--t);font:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
-.dg-btn:hover{border-color:var(--a)}.dg-btn.pri{background:var(--a);border-color:var(--a);color:#17130a}.dg-btn.sm{height:30px;padding:0 10px;font-size:12.5px;border-radius:8px}.dg-btn[disabled]{opacity:.5;cursor:default}.dg-btn.dan{background:var(--b);border-color:var(--b);color:#fff}
+.dg-btn:hover{border-color:var(--a)}.dg-btn.pri{background:var(--a);border-color:var(--a);color:#17130a}.dg-btn.sm{height:30px;padding:0 10px;font-size:12.5px;border-radius:8px}.dg-btn[disabled]{opacity:.5;cursor:default}.dg-btn.dan{background:var(--b);border-color:var(--b);color:#fff}.dg-btn.ok{background:var(--g);border-color:var(--g);color:#06170f}
 .dg-card{border:1px solid var(--l);border-radius:16px;background:var(--p);padding:16px}.dg-card>h4{margin:0 0 12px;font-size:15px;font-weight:800;display:flex;align-items:center;gap:8px;color:var(--t)}.dg-card>h4 small{margin-left:auto;font-weight:600;color:var(--m);font-size:12.5px}
 .dg-spin{width:15px;height:15px;border:2px solid var(--l);border-top-color:var(--a);border-radius:50%;animation:dgS .8s linear infinite;display:inline-block;vertical-align:-3px;margin-right:7px}
 .dg-stat{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
@@ -47,6 +48,8 @@ const CSS=`
 .dg-it .top{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}.dg-it .top .tx{flex:1;min-width:200px}
 .dg-it b{color:var(--t);font-size:14px}.dg-it .fn{color:var(--m);font-size:12px;word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace}
 .dg-it .why{color:var(--t);font-size:13px}.dg-it .foot{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.dg-it .foot .s{color:var(--m);font-size:12.5px;margin-right:auto}
+.dg-it.fixable{border-left-color:var(--g)}.dg-fix{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--g) 10%,transparent);color:var(--t);font-size:13px}.dg-fix svg{color:var(--g);flex:none;margin-top:2px}.dg-fix.bad{background:color-mix(in srgb,var(--b) 10%,transparent)}.dg-fix.bad svg{color:var(--b)}
+.dg-li .d.fx{background:var(--a)}
 .dg-empty{display:flex;gap:10px;align-items:center;color:var(--m);padding:4px 0}.dg-empty svg{color:var(--g)}
 .dg-opt{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--l)}.dg-opt:first-of-type{border-top:0}.dg-opt .tx{flex:1;min-width:0}.dg-opt b{display:block;color:var(--t);font-size:13.5px}.dg-opt small{color:var(--m);font-size:12.5px}
 .dg-sel{height:34px;padding:0 10px;border-radius:9px;border:1px solid var(--l);background:var(--p2);color:var(--t);font:inherit;font-size:13px;max-width:100%}
@@ -109,9 +112,10 @@ function itemCard(V,it,S){
   const auto=it.removesAt&&S.mode==='remove';
   const foot=!it.enabled?'This check is turned off, so it won’t be removed for you.':auto?'Will be removed '+inMin(it.removesAt)+' unless it’s fixed by then.':'Found '+ago(it.firstSeen)+(it.inSab?' · '+Math.round(it.percent)+'% downloaded':' · finished downloading');
   const busy=V.busy===it.downloadId;
-  return '<div class="dg-it"><div class="top"><div class="tx"><b>'+esc(it.what)+'</b>'+(it.title?'<div class="fn">'+esc(it.title)+'</div>':'')+'</div><span class="dg-chip r">'+esc(it.label)+'</span><span class="dg-chip">'+esc(it.app)+'</span></div>'
-    +'<div class="why">'+esc(it.detail)+'</div>'
-    +'<div class="foot"><span class="s">'+esc(foot)+'</span><button class="dg-btn sm" data-ignore="'+esc(it.downloadId)+'"'+(busy?' disabled':'')+'>'+I.eye+'Leave it</button><button class="dg-btn sm dan" data-remove="'+esc(it.downloadId)+'"'+(busy?' disabled':'')+'>'+(busy?'<span class="dg-spin"></span>':I.trash)+'Remove now</button></div></div>';
+  const fx=it.fix?'<div class="dg-fix">'+I.wrench+'<div>'+esc(it.fix.summary)+'</div></div>':(it.fixError?'<div class="dg-fix bad">'+I.warn+'<div>'+esc(it.fixError)+'</div></div>':'');
+  return '<div class="dg-it'+(it.fix?' fixable':'')+'"><div class="top"><div class="tx"><b>'+esc(it.what)+'</b>'+(it.title?'<div class="fn">'+esc(it.title)+'</div>':'')+'</div><span class="dg-chip r">'+esc(it.label)+'</span><span class="dg-chip">'+esc(it.app)+'</span></div>'
+    +'<div class="why">'+esc(it.detail)+'</div>'+fx
+    +'<div class="foot"><span class="s">'+esc(foot)+'</span><button class="dg-btn sm" data-ignore="'+esc(it.downloadId)+'"'+(busy?' disabled':'')+'>'+I.eye+'Leave it</button><button class="dg-btn sm dan" data-remove="'+esc(it.downloadId)+'"'+(busy?' disabled':'')+'>'+(busy?'<span class="dg-spin"></span>':I.trash)+'Remove now</button>'+(it.fix?'<button class="dg-btn sm ok" data-fix="'+esc(it.downloadId)+'"'+(busy?' disabled':'')+'>'+(busy?'<span class="dg-spin"></span>':I.wrench)+'Fix import</button>':'')+'</div></div>';
 }
 function settingsCard(V,d){
   const S=d.settings,R=d.reasons;
@@ -122,15 +126,16 @@ function settingsCard(V,d){
   return '<details class="dg-det" data-keep="set"'+(V.open.set?' open':'')+'><summary>'+I.chev+'Settings<small>'+esc(MODES[S.mode])+'</small></summary><div class="in">'
     +'<div class="dg-opt"><div class="tx"><b>When a download has a problem</b><small>“Only show me” lists problems here and removes nothing.</small></div>'+sel('mode',[['remove',MODES.remove],['report',MODES.report],['off',MODES.off]],S.mode)+'</div>'
     +'<div class="dg-opt"><div class="tx"><b>How it’s removed</b><small>Through Radarr/Sonarr, the release is blocklisted so it isn’t grabbed again, and they look for another one.</small></div>'+sel('action',[['blocklist','Blocklist and find another'],['delete','Only delete it from SABnzbd']],S.action)+'</div>'
+    +'<div class="dg-opt"><div class="tx"><b>Fix imports first</b><small>When a finished download is blocked only over its name, Radarr/Sonarr are told which movie or episodes the files are and import them, instead of it being removed. Never for another movie or episode, a sample, or one that isn’t an upgrade.</small></div><label class="dg-sw"><input type="checkbox" data-fiximports'+(S.fixImports?' checked':'')+'><i></i></label></div>'
     +'<div class="dg-opt"><div class="tx"><b>Wait before removing name and import problems</b><small>Gives Radarr/Sonarr time to sort it out first. Programs, passwords and missing videos are removed straight away.</small></div>'+sel('graceMinutes',[[2,'2 minutes'],[5,'5 minutes'],[10,'10 minutes'],[15,'15 minutes'],[30,'30 minutes'],[60,'1 hour'],[120,'2 hours']],S.graceMinutes)+'</div>'
     +Object.keys(R).map(k=>'<div class="dg-opt"><div class="tx"><b>'+esc(R[k].label)+(wait[k]?'':' <span class="dg-chip" style="margin-left:4px">waits</span>')+'</b><small>'+esc(help[k]||'')+'</small></div>'+sw(k,S.checks[k])+'</div>').join('')
     +'</div></details>';
 }
 function logCard(V,d){
   const L=d.log||[];
-  return '<details class="dg-det" data-keep="log"'+(V.open.log!==false?' open':'')+'><summary>'+I.chev+'Removed<small>'+(L.length?L.length+(L.length>=100?'+':''):'none yet')+'</small></summary><div class="in">'
-    +(L.length?'<div class="dg-log">'+L.slice(0,60).map(x=>'<div class="dg-li"><span class="d'+(x.ok?'':' bad')+'"></span><div class="tx"><b>'+esc(x.what||x.title)+'</b> <span class="dg-chip'+(x.ok?'':' r')+'">'+esc(x.label)+'</span>'+(x.title?'<div class="fn">'+esc(x.title)+'</div>':'')+'<div class="s">'+esc(x.detail)+'</div><div class="s">'+esc(x.note)+' · '+when(x.at)+(x.how&&x.how!=='auto'&&x.how!=='check'?' · by '+esc(x.how):'')+'</div></div></div>').join('')+'</div>'
-      :'<div class="dg-how">Nothing has been removed yet.</div>')
+  return '<details class="dg-det" data-keep="log"'+(V.open.log!==false?' open':'')+'><summary>'+I.chev+'Removed and fixed<small>'+(L.length?L.length+(L.length>=100?'+':''):'none yet')+'</small></summary><div class="in">'
+    +(L.length?'<div class="dg-log">'+L.slice(0,60).map(x=>'<div class="dg-li"><span class="d'+(x.fixed?' fx':(x.ok?'':' bad'))+'"></span><div class="tx"><b>'+esc(x.what||x.title)+'</b> <span class="dg-chip'+(x.fixed?' g':(x.ok?'':' r'))+'">'+esc(x.label)+'</span>'+(x.title?'<div class="fn">'+esc(x.title)+'</div>':'')+'<div class="s">'+esc(x.detail)+'</div><div class="s">'+esc(x.note)+' · '+when(x.at)+(x.how&&x.how!=='auto'&&x.how!=='check'?' · by '+esc(x.how):'')+'</div></div></div>').join('')+'</div>'
+      :'<div class="dg-how">Nothing has been removed or fixed yet.</div>')
     +'</div></details>';
 }
 function howCard(V){
@@ -138,6 +143,7 @@ function howCard(V){
     +'<div>Only downloads that <b>Radarr or Sonarr</b> sent to SABnzbd are checked. Anything else in SABnzbd is left alone.</div>'
     +'<div><b>While it downloads:</b> the files inside (programs or scripts instead of a video, nothing that can be a video, only a sample), whether SABnzbd found a password, and whether Radarr/Sonarr read the name as the movie or episode it was grabbed for.</div>'
     +'<div><b>After it downloads:</b> what Radarr/Sonarr say when they can’t import it, such as “No files found are eligible for import” or “Unable to parse”.</div>'
+    +'<div><b>Fix import:</b> when a finished download is blocked only because of its name (“matched by ID”, “unable to parse”…), Radarr/Sonarr’s Manual Import is asked what the files are. If they’re the movie or episodes that were grabbed, they’re imported, the way you would on the Manual Import screen. Otherwise it’s removed as usual.</div>'
     +'<div>Removing goes through Radarr/Sonarr, so it’s deleted from SABnzbd, that release is blocklisted, and they look for another one.</div>'
     +'</div></div></details>';
 }
@@ -155,6 +161,8 @@ function paint(V){
   const run=B.querySelector('[data-act=run]');
   if(run)run.onclick=async()=>{run.disabled=true;run.innerHTML='<span class="dg-spin"></span>Checking…';try{const r=await api('/api/admin/guard/run',{});d.last=r;const n=(r.flagged||[]).length;flash(n?'Found '+n+' problem'+(n>1?'s':'')+'.':'Checked '+(r.watching||0)+' download'+(r.watching===1?'':'s')+'. No problems.');}catch(e){flash(e.message,true);}load(V);};
   B.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{const id=b.dataset.remove;V.busy=id;paint(V);try{const r=await api('/api/admin/guard/remove',{downloadId:id});flash(r.note);V.open.log=true;}catch(e){flash(e.message,true);}V.busy='';load(V);});
+  B.querySelectorAll('[data-fix]').forEach(b=>b.onclick=async()=>{const id=b.dataset.fix;V.busy=id;paint(V);try{const r=await api('/api/admin/guard/fix',{downloadId:id});flash(r.note);V.open.log=true;}catch(e){flash(e.message,true);}V.busy='';load(V);});
+  const fi=B.querySelector('[data-fiximports]');if(fi)fi.onchange=async()=>{try{await api('/api/admin/guard/settings',{fixImports:fi.checked});}catch(e){flash(e.message,true);}load(V);};
   B.querySelectorAll('[data-ignore]').forEach(b=>b.onclick=async()=>{try{await api('/api/admin/guard/ignore',{downloadId:b.dataset.ignore});flash('Left alone. The guard won’t flag that download again.');}catch(e){flash(e.message,true);}load(V);});
   B.querySelectorAll('[data-set]').forEach(el=>el.onchange=async()=>{const b={};b[el.dataset.set]=el.dataset.set==='graceMinutes'?Number(el.value):el.value;try{await api('/api/admin/guard/settings',b);}catch(e){flash(e.message,true);}load(V);});
   B.querySelectorAll('[data-check]').forEach(el=>el.onchange=async()=>{const c={};c[el.dataset.check]=el.checked;try{await api('/api/admin/guard/settings',{checks:c});}catch(e){flash(e.message,true);}load(V);});

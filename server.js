@@ -226,7 +226,7 @@ const DEFAULT_CONFIG = {
   mediaHealth: { schedule: 'off', analyzeFirst: true, blocklist: true, autoRepair: false },   // Library health (2.20)
   plexCare: { dataPath: '', autoOptimize: 'off', threshold: 15, onlyIdle: true },   // Plex maintenance (2.21)
   watchHistory: { enabled: true, plex: true, mediarr: true, links: true, minSeconds: 30, watchedPercent: 85, keepDays: 0 },   // watch history (2.24)
-  downloadGuard: { mode: 'remove', action: 'blocklist', graceMinutes: 10, checks: { dangerous: true, encrypted: true, noVideo: true, wrongName: true, notUpgrade: true, importBlocked: true } },   // SABnzbd download checks for Radarr/Sonarr (2.27)
+  downloadGuard: { mode: 'remove', action: 'blocklist', graceMinutes: 10, fixImports: true, checks: { dangerous: true, encrypted: true, noVideo: true, wrongName: true, notUpgrade: true, importBlocked: true } },   // SABnzbd download checks for Radarr/Sonarr (2.27)
   arrCare: { schedule: 'off', keep: 10, copyTo: '', removeFromApps: false, backupBeforeDefrag: true, folders: { radarr: '', sonarr: '', lidarr: '' } },   // Radarr/Sonarr/Lidarr backups and defragmenting (2.25)
   realtime: { webhookToken: '', setupComplete: false },
   ui:     { loginTheme: 'tron' },  // login background theme: 'tron' | 'earth' | 'rain' | 'random'

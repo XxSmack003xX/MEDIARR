@@ -11,6 +11,10 @@
  *   wrongName   the release name isn't the movie or episode it was grabbed for (asked of Radarr/Sonarr's own parser)
  *   notUpgrade  Radarr/Sonarr won't import it because it isn't an upgrade of the file it has
  *   importBlocked  Radarr/Sonarr can't import it for another reason
+ * Fix import (on by default): when a finished download is blocked only over its name ("matched by ID", "unable to
+ * parse"…), Radarr/Sonarr's manual import is asked what the files are; if they're the movie or episodes that were
+ * grabbed, they're imported (ManualImport command) instead of removed. Another movie/episode, a sample, not an
+ * upgrade and other real objections aren't overridden.
  * Name and import problems must last a grace period first. Removing goes through Radarr/Sonarr: they delete it
  * from SABnzbd, blocklist that release and search for another. (Or, if chosen, it's only deleted from SABnzbd.)
  * API: /api/admin/guard (admins).
@@ -30,8 +34,13 @@ const REASONS = {
   notUpgrade: { label: 'Not an upgrade', immediate: false },
   importBlocked: { label: 'Can’t be imported', immediate: false }
 };
-const DEFAULTS = { mode: 'remove', action: 'blocklist', graceMinutes: 10, checks: { dangerous: true, encrypted: true, noVideo: true, wrongName: true, notUpgrade: true, importBlocked: true } };
+const DEFAULTS = { mode: 'remove', action: 'blocklist', graceMinutes: 10, fixImports: true, checks: { dangerous: true, encrypted: true, noVideo: true, wrongName: true, notUpgrade: true, importBlocked: true } };
+// Manual-import objections that are only about the name, which telling Radarr/Sonarr what the file is fixes…
+const NAME_REJECT = /pars|matched (to (series|movie) )?by id|manual import|unknown (series|movie)|(series|movie|episode)s? (was )?not found|not found in|unexpected considering|title mismatch|does ?n[o']t match|invalid (season|episode)|could ?n[o']t (find|identify|match)|no (series|movie|episode)s? (found|selected|matched)|unable to (identify|determine)|choose|select/i;
+// …and ones it doesn't, which mean the file really shouldn't be imported
+const HARD_REJECT = /upgrade|sample|already|existing|exists|free space|disk|locked|in use|unpack|extract|corrupt|cutoff|not wanted|unmonitored|permission|access|recycl|size|runtime|too short|password|dangerous|executable/i;
 const TICK_MS = Number(process.env.MEDIARR_GUARD_TICK_MS) || 60000;
+const FIX_POLL_MS = Number(process.env.MEDIARR_GUARD_FIX_POLL_MS) || 1500;
 const APPS = { radarr: 'Radarr', sonarr: 'Sonarr' };
 
 function classify (msgs) {
@@ -47,7 +56,7 @@ function classify (msgs) {
 function createDownloadGuard (d) {
   const FILE = path.join(d.dataDir, 'download-guard.json');
   let st = (() => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')) || {}; } catch (_) { return {}; } })();
-  st.log = Array.isArray(st.log) ? st.log : []; st.acted = st.acted || {}; st.ignored = st.ignored || {}; st.seen = st.seen || {};
+  st.log = Array.isArray(st.log) ? st.log : []; st.acted = st.acted || {}; st.ignored = st.ignored || {}; st.seen = st.seen || {}; st.fixTried = st.fixTried || {};
   const save = () => { try { fs.writeFileSync(FILE + '.tmp', JSON.stringify(st)); fs.renameSync(FILE + '.tmp', FILE); } catch (e) { d.log('download guard: ' + e.message); } };
   const cfg = () => { const c = Object.assign({}, DEFAULTS, d.readConfig().downloadGuard || {}); c.checks = Object.assign({}, DEFAULTS.checks, c.checks || {}); return c; };
   const arrCfg = svc => { const a = d.readConfig()[svc] || {}; return a.url && a.apiKey ? a : null; };
@@ -115,6 +124,62 @@ function createDownloadGuard (d) {
     return null;
   }
 
+  /* ---------- fixing an import: tell Radarr/Sonarr which movie/episodes the files are ---------- */
+  const plans = new Map();
+  async function planFix (svc, recs) {
+    const r0 = recs[0];
+    const items = await arr(svc, 'GET', '/api/v3/manualimport?downloadId=' + encodeURIComponent(r0.downloadId) + '&filterExistingFiles=true' + (svc === 'sonarr' && r0.seriesId ? '&seriesId=' + r0.seriesId : ''), null, 60000);
+    if (!Array.isArray(items)) return null;
+    const vids = items.filter(i => VIDEO.test(String(i.path || i.name || '')) && !/(^|[^a-z])sample([^a-z]|$)/i.test(String(i.name || i.relativePath || i.path || '')));
+    if (!vids.length) return null;
+    const wanted = recs.map(x => x.episodeId).filter(Boolean);
+    const files = [], notes = [];
+    for (const i of vids) {
+      const rej = (i.rejections || []).map(x => String(x.reason || x.message || x || ''));
+      if (rej.some(x => HARD_REJECT.test(x) || !NAME_REJECT.test(x))) { notes.push(rej.join('; ')); continue; }
+      const f = { path: i.path, quality: i.quality, languages: i.languages || [], releaseGroup: i.releaseGroup || '', downloadId: r0.downloadId };
+      if (i.indexerFlags != null) f.indexerFlags = i.indexerFlags;
+      if (i.releaseType != null) f.releaseType = i.releaseType;
+      if (svc === 'radarr') {
+        if (i.movie && i.movie.id && i.movie.id !== r0.movieId) return null;   // it's another movie: let it be removed
+        if (!(i.movie && i.movie.id) && vids.length > 1) continue;            // several unknown videos: can't tell which is the movie
+        f.movieId = r0.movieId;
+      } else {
+        if (i.series && i.series.id && i.series.id !== r0.seriesId) return null;   // another show
+        let eps = (i.episodes || []).map(e => e.id).filter(Boolean);
+        if (eps.length && wanted.length && !eps.every(id => wanted.includes(id))) return null;   // other episodes than were grabbed
+        if (!eps.length) { if (vids.length === 1 && wanted.length) eps = wanted; else continue; }
+        f.seriesId = r0.seriesId; f.episodeIds = eps;
+        if (i.seasonNumber != null) f.seasonNumber = i.seasonNumber;
+      }
+      files.push(f);
+    }
+    if (!files.length) return null;
+    const what = svc === 'sonarr' ? whatSonarr(recs) : whatRadarr(recs);
+    return { files, summary: APPS[svc] + ' can import ' + (files.length === 1 ? 'the file' : files.length + ' files') + ' as ' + what + (notes.length ? ' (' + notes.length + ' other file' + (notes.length > 1 ? 's' : '') + ' skipped)' : '') + '.' };
+  }
+  async function fix (item, plan, how) {
+    st.fixTried[item.downloadId] = Date.now();
+    let ok = false, note = '';
+    try {
+      const cmd = await arr(item.svc, 'POST', '/api/v3/command', { name: 'ManualImport', importMode: 'auto', files: plan.files });
+      let status = String(cmd.status || 'queued'), msg = '';
+      for (let i = 0; i < 20 && cmd.id && !/completed|failed|aborted|cancelled/i.test(status); i++) {
+        await new Promise(r => setTimeout(r, FIX_POLL_MS));
+        try { const c2 = await arr(item.svc, 'GET', '/api/v3/command/' + cmd.id); status = String(c2.status || status); msg = c2.message || c2.exception || ''; } catch (_) {}
+      }
+      if (/failed|aborted|cancelled/i.test(status)) throw new Error(msg || item.app + ' couldn’t finish the import');
+      ok = true;
+      const n = plan.files.length;
+      note = (/completed/i.test(status) ? 'Imported ' : 'Started importing ') + (n === 1 ? 'the file' : n + ' files') + ' into ' + item.app + ' as ' + item.what + '.';
+      st.acted[item.downloadId] = Date.now();
+    } catch (e) { note = 'Couldn’t fix the import: ' + e.message + (cfg().mode === 'remove' ? ' It will be removed instead.' : ''); }
+    const entry = { at: Date.now(), ok, fixed: ok, app: item.app, svc: item.svc, title: item.title, what: item.what, reason: item.reason, label: ok ? 'Import fixed' : item.label, detail: item.detail, note, how };
+    st.log.unshift(entry); st.log = st.log.slice(0, 200); save();
+    if (ok) d.notify('jobs', '🛡️ Download guard fixed an import', item.what + ': ' + note, 'good');
+    return entry;
+  }
+
   /* ---------- one pass ---------- */
   let current = null;
   async function run (why) {
@@ -158,6 +223,11 @@ function createDownloadGuard (d) {
         const title = slot ? slot.filename : (entry.recs[0].title || '');
         const item = { downloadId: k, nzo: slot ? slot.nzo_id : (entry.recs[0].downloadId || k), svc: entry.svc, app: APPS[entry.svc], title, reason: verdict.reason, label: R.label, detail: verdict.detail, firstSeen: first,
           what: entry.svc === 'sonarr' ? whatSonarr(entry.recs) : whatRadarr(entry.recs), enabled: !!c.checks[verdict.reason], removesAt: c.mode === 'remove' && c.checks[verdict.reason] ? first + waitMs : 0, inSab: !!slot, percent: slot ? Number(slot.percentage) || 0 : 100 };
+        if (verdict.fix) {
+          plans.set(k, verdict.fix);
+          if (c.mode === 'remove') { const e = await fix(item, verdict.fix, why === 'manual' ? 'check' : 'auto'); if (e.ok) return; item.fixError = e.note; }
+          else item.fix = { summary: verdict.fix.summary, count: verdict.fix.files.length };
+        }
         if (c.mode === 'remove' && c.checks[verdict.reason] && due) await remove(item, why === 'manual' ? 'check' : 'auto');
         else flagged.push(item);
       };
@@ -184,6 +254,10 @@ function createDownloadGuard (d) {
             // while it's still downloading, only a specific problem counts (not "download client unavailable" and the like)
             if (reason === 'importBlocked' && /^downloading$/i.test(r.trackedDownloadState || '')) reason = '';
             if (reason) verdict = { reason, detail: APPS[entry.svc] + ' says: ' + [...new Set(msgs)].slice(0, 3).join(' · ').slice(0, 400) };
+            // downloaded but blocked over the name: see whether Radarr/Sonarr can import the files once told what they are
+            if (verdict && (reason === 'wrongName' || reason === 'importBlocked') && c.fixImports && /^(importBlocked|importPending)$/i.test(r.trackedDownloadState || '') && !st.fixTried[k] && !st.acted[k] && !st.ignored[k]) {
+              try { verdict.fix = await planFix(entry.svc, entry.recs); } catch (_) { /* couldn't ask: it's handled as before */ }
+            }
           }
         }
         await consider(k, entry, slot, verdict);
@@ -222,6 +296,7 @@ function createDownloadGuard (d) {
     const entry = { at: Date.now(), ok, app: item.app, svc: item.svc, title: item.title, what: item.what, reason: item.reason, label: item.label, detail: item.detail, note, how };
     st.log.unshift(entry); st.log = st.log.slice(0, 200);
     for (const k of Object.keys(st.acted)) if (Date.now() - st.acted[k] > 30 * 86400000) delete st.acted[k];
+    for (const k of Object.keys(st.fixTried)) if (Date.now() - st.fixTried[k] > 30 * 86400000) delete st.fixTried[k];
     save();
     if (ok) d.notify('jobs', '🛡️ Download guard removed a download', item.what + ': ' + item.label.toLowerCase() + '. ' + item.detail + ' ' + note, 'warn');
     return entry;
@@ -251,6 +326,15 @@ function createDownloadGuard (d) {
         last.flagged = last.flagged.filter(x => x.downloadId !== k);
         return d.sendJSON(res, e.ok ? 200 : 400, e.ok ? e : { message: e.note });
       }
+      if (p === '/api/admin/guard/fix') {
+        const k = String(b.downloadId || '').toLowerCase();
+        const item = (last.flagged || []).find(x => x.downloadId === k), plan = plans.get(k);
+        if (!item || !plan) return d.sendJSON(res, 404, { message: 'That import can’t be fixed any more' });
+        const e = await fix(item, plan, me.username);
+        if (e.ok) last.flagged = last.flagged.filter(x => x.downloadId !== k);
+        else { item.fix = null; item.fixError = e.note; }
+        return d.sendJSON(res, e.ok ? 200 : 400, e.ok ? e : { message: e.note });
+      }
       if (p === '/api/admin/guard/ignore') {
         const k = String(b.downloadId || '').toLowerCase(); if (!k) return d.sendJSON(res, 400, { message: 'Which download?' });
         st.ignored[k] = Date.now(); save();
@@ -262,6 +346,7 @@ function createDownloadGuard (d) {
         if (['off', 'report', 'remove'].includes(b.mode)) cur.mode = b.mode;
         if (['blocklist', 'delete'].includes(b.action)) cur.action = b.action;
         if (b.graceMinutes != null && [2, 5, 10, 15, 30, 60, 120].includes(Number(b.graceMinutes))) cur.graceMinutes = Number(b.graceMinutes);
+        if (b.fixImports != null) cur.fixImports = !!b.fixImports;
         if (b.checks && typeof b.checks === 'object') for (const k of Object.keys(REASONS)) if (b.checks[k] != null) cur.checks[k] = !!b.checks[k];
         c.downloadGuard = cur; d.writeConfig(c);
         return d.sendJSON(res, 200, { ok: true, settings: cur });
