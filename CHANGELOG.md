@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.27.0
+
+### Download guard
+
+- **New Menu → Download guard** (admins; phone 🛡️): checks the downloads Radarr and Sonarr send to SABnzbd about once a minute and removes the ones they can't import, so they grab another release instead of getting stuck. Only downloads Radarr or Sonarr sent are checked (matched by SABnzbd's job id); everything else in SABnzbd, torrents and failed downloads are left alone.
+- **What it catches**: downloads with **programs or scripts** in them (`.exe`, `.scr`, `.lnk`… — fake releases), **password-protected** ones, ones with **no video** (or only a sample), ones whose **name is a different movie, show or episode** than the one grabbed (checked with Radarr/Sonarr's own name parser), and finished downloads Radarr/Sonarr **won't import** (not an upgrade, unable to parse, matched by ID, no eligible files…), quoting their reason.
+- **Removing** goes through Radarr/Sonarr: deleted from SABnzbd, the release is blocklisted, and they search again. Or only delete it from SABnzbd. Programs, passwords and missing videos go straight away; name and import problems wait 10 minutes first (2 minutes to 2 hours) in case Radarr/Sonarr sort them out.
+- **Fix import**: when a finished download is right but blocked over its name (“matched to movie by ID, Manual Import required”, “Unable to parse”…), Radarr/Sonarr's Manual Import is asked what the files are and, if they're the movie or episodes that were grabbed, told to import them, with their quality, language and release group, instead of the download being removed. Season packs import every matching episode; samples are skipped. Never for another movie or episode, a sample or one that isn't an upgrade, and if the import fails it's removed as usual. On by default; a **Fix import** button with “only show me”.
+- **Modes**: remove automatically, only show me (with **Remove now** and **Leave it**), or off; each check can be turned off. Removals are listed and send a notification.
+- Obfuscated (random) download names aren't treated as wrong: Radarr/Sonarr import those by their download id.
+- API: `/api/admin/guard` and `/api/admin/guard/{run,remove,fix,ignore,settings}`.
+
 ## 2.26.0
 
 ### Holiday search
