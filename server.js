@@ -226,6 +226,7 @@ const DEFAULT_CONFIG = {
   mediaHealth: { schedule: 'off', analyzeFirst: true, blocklist: true, autoRepair: false },   // Library health (2.20)
   plexCare: { dataPath: '', autoOptimize: 'off', threshold: 15, onlyIdle: true },   // Plex maintenance (2.21)
   watchHistory: { enabled: true, plex: true, mediarr: true, links: true, minSeconds: 30, watchedPercent: 85, keepDays: 0 },   // watch history (2.24)
+  downloadGuard: { mode: 'remove', action: 'blocklist', graceMinutes: 10, checks: { dangerous: true, encrypted: true, noVideo: true, wrongName: true, notUpgrade: true, importBlocked: true } },   // SABnzbd download checks for Radarr/Sonarr (2.27)
   arrCare: { schedule: 'off', keep: 10, copyTo: '', removeFromApps: false, backupBeforeDefrag: true, folders: { radarr: '', sonarr: '', lidarr: '' } },   // Radarr/Sonarr/Lidarr backups and defragmenting (2.25)
   realtime: { webhookToken: '', setupComplete: false },
   ui:     { loginTheme: 'tron' },  // login background theme: 'tron' | 'earth' | 'rain' | 'random'
@@ -277,6 +278,7 @@ function readConfig () {
       mediaHealth: Object.assign({}, DEFAULT_CONFIG.mediaHealth, c.mediaHealth),
       plexCare: Object.assign({}, DEFAULT_CONFIG.plexCare, c.plexCare),
       watchHistory: Object.assign({}, DEFAULT_CONFIG.watchHistory, c.watchHistory),
+      downloadGuard: Object.assign({}, DEFAULT_CONFIG.downloadGuard, c.downloadGuard, { checks: Object.assign({}, DEFAULT_CONFIG.downloadGuard.checks, (c.downloadGuard || {}).checks) }),
       arrCare: Object.assign({}, DEFAULT_CONFIG.arrCare, c.arrCare, { folders: Object.assign({}, DEFAULT_CONFIG.arrCare.folders, (c.arrCare || {}).folders) }),
       realtime: Object.assign({}, DEFAULT_CONFIG.realtime, c.realtime),
       ui:     Object.assign({}, DEFAULT_CONFIG.ui, c.ui),
@@ -1007,7 +1009,7 @@ function staticEntry (full) {
     let raw = fs.readFileSync(full);
     // Stamp the release onto MEDIARR's own scripts (/v200.js → /v200.js?v=2.7.0) so a
     // browser, proxy or CDN holding an old copy must fetch the new one after an update.
-    if (full.endsWith('.html')) raw = Buffer.from(raw.toString('utf8').replace(/(<script\s+src="\/(?:v\d{3}|nav|appearance|player|playback|monitor|vlinks|health|plexcare|history|arrcare)\.js)(")/g, '$1?v=' + encodeURIComponent(APP_VERSION) + '$2'));
+    if (full.endsWith('.html')) raw = Buffer.from(raw.toString('utf8').replace(/(<script\s+src="\/(?:v\d{3}|nav|appearance|player|playback|monitor|vlinks|health|plexcare|history|arrcare|guard)\.js)(")/g, '$1?v=' + encodeURIComponent(APP_VERSION) + '$2'));
     e = { mtimeMs: st.mtimeMs, size: st.size, raw, etag: '"' + crypto.createHash('sha1').update(raw).digest('hex').slice(0, 20) + '"', gzip: null, br: null };
     _staticCache.set(full, e);
   }
@@ -4028,6 +4030,9 @@ const plexCare = require('./plex-maintenance').createPlexCare({
 });
 const arrCare = require('./arr-maintenance').createArrCare({
   readConfig, writeConfig, normUrl, dataDir: DATA_DIR, sendJSON, readBody, notify: (...a) => notify(...a), version: APP_VERSION, log: m => console.log('  ' + m)
+});
+const downloadGuard = require('./download-guard').createDownloadGuard({
+  readConfig, writeConfig, upstream, normUrl, sabCall: (...a) => sabCall(...a), dataDir: DATA_DIR, sendJSON, readBody, notify: (...a) => notify(...a), log: m => console.log('  ' + m)
 });
 const watchHistory = require('./watch-history').createWatchHistory({
   db: store.db, readConfig, writeConfig, upstream, normUrl, sessionTech, clientIp, sendJSON, readBody, log: m => console.log('  ' + m)
@@ -8615,6 +8620,11 @@ const server = http.createServer(async (req, res) => {
       // ---- Radarr / Sonarr / Lidarr backups and defragmenting (2.25) ----
       if (p === '/api/admin/arrcare' || p.startsWith('/api/admin/arrcare/')) {
         if ((await arrCare.handle(req, res, u, me)) !== false) return;
+        return sendJSON(res, 404, { message: 'Not found' });
+      }
+      // ---- Download guard (2.27): bad Radarr/Sonarr downloads in SABnzbd are removed ----
+      if (p === '/api/admin/guard' || p.startsWith('/api/admin/guard/')) {
+        if ((await downloadGuard.handle(req, res, u, me)) !== false) return;
         return sendJSON(res, 404, { message: 'Not found' });
       }
       // ---- watch history (2.24): every play from Plex, MEDIARR's player and direct links ----

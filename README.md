@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.27
+
+- **Download guard**: checks what Radarr and Sonarr download through SABnzbd and removes the ones they can't import: fake releases with programs in them, password-protected ones, ones with no video, and ones named for a different movie or episode. Radarr or Sonarr blocklists the release and grabs another. See [Download guard](#download-guard).
+
 ## MEDIARR 2.26
 
 - **Holiday search**: a new 🎄 **Holiday** search mode finds movies and shows themed around Christmas, Halloween, New Year's, Thanksgiving, Easter, Valentine's Day and more, with the next holiday first. Typing a holiday (even "xmas" or "spooky") opens it, and a title search for one offers its full list. See [Holiday search](#holiday-search).
@@ -247,7 +251,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.26.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.27.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -266,7 +270,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.26.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.27.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -310,6 +314,7 @@ This README is written against the **v2.26.0 source in this repository**. Featur
 - [Plex maintenance](#plex-maintenance)
 - [Watch history](#watch-history)
 - [Radarr & Sonarr maintenance](#radarr--sonarr-maintenance)
+- [Download guard](#download-guard)
 - [Favorites and automation](#favorites-and-automation)
 - [RSS auto-add](#rss-auto-add)
 - [Notifications](#notifications)
@@ -1960,6 +1965,27 @@ Backups are saved in `arr-backups/` in MEDIARR's data folder, and can be downloa
 
 API (admins): `GET /api/admin/arrcare`; `POST /api/admin/arrcare/backup` (`{apps}` optional), `/defrag` (`{app, backupFirst}`), `/measure`, `/integrity`, `/settings`; `GET|DELETE /api/admin/arrcare/backups/<name>`.
 
+## Download guard
+
+**Menu → Download guard** (admins; phone 🛡️) checks the downloads Radarr and Sonarr send to SABnzbd, about once a minute, and removes the ones they won't be able to import, so they grab a different release instead of getting stuck. It needs SABnzbd (Settings → Downloads) and Radarr and/or Sonarr. Only downloads Radarr or Sonarr sent are looked at (SABnzbd's job id is their download id); anything else in SABnzbd is left alone, and so are torrents and downloads that failed (Radarr and Sonarr handle those themselves).
+
+| Problem | How it's found | When it's removed |
+|---|---|---|
+| **Contains programs or scripts** | the file list in SABnzbd has `.exe`, `.scr`, `.lnk`, `.bat`, `.vbs`, `.ps1`… (a fake release) | straight away |
+| **Password-protected** | SABnzbd marks it ENCRYPTED | straight away |
+| **No video in it** | nothing in it can be a video or an archive, or it's only a sample; or Radarr/Sonarr say "No files found are eligible for import" | straight away |
+| **Name doesn't match** | Radarr/Sonarr's own parser (`/api/v3/parse`) reads the name as a different movie, show or episode than it was grabbed for; or they say "Unable to parse", "matched by ID", "manual import required" | after the wait (default 10 min) |
+| **Not an upgrade** | Radarr/Sonarr won't import it because the file you have is as good | after the wait |
+| **Can't be imported** | any other reason Radarr/Sonarr give for blocking an import | after the wait |
+
+Downloads with obfuscated (random) names aren't flagged for their name: Radarr and Sonarr know them by their download id and import them fine.
+
+**Removing** goes through Radarr or Sonarr (`DELETE /api/v3/queue` with `removeFromClient`, `blocklist`, and a new search), so it's deleted from SABnzbd with its files, that release is never grabbed again, and they look for another one. Or choose **Only delete it from SABnzbd**. Each removal is listed under **Removed** and sends a notification.
+
+**Settings**: **Remove automatically** (default), **Only show me** (lists problems with **Remove now** and **Leave it**, removes nothing), or **Off**; how it's removed; the wait for name and import problems (2 minutes to 2 hours); and each check on or off. **Check now** runs a check straight away.
+
+API (admins): `GET /api/admin/guard`; `POST /api/admin/guard/run`, `/remove` (`{downloadId}`), `/ignore` (`{downloadId}`), `/settings` (`{mode, action, graceMinutes, checks}`). State is kept in `download-guard.json` in the data folder.
+
 ## Calendar, health, and activity
 
 ### Upcoming calendar
@@ -2626,6 +2652,7 @@ MEDIARR/
 │   ├── health.js                # Unplayable media page: dead movies and episodes, and their repair
 │   ├── holidays.js              # Holiday search: holidays, their dates and TMDB keywords (desktop and phone)
 │   ├── arrcare.js               # Radarr & Sonarr maintenance page: backups and defragmenting
+│   ├── guard.js                 # Download guard page
 │   ├── history.js               # Watch history page: watching now, overview, history, CSV, settings
 │   ├── plexcare.js              # Plex maintenance page: database health, optimize, cleanups, settings
 │   └── mobile.html              # Mobile application
@@ -2652,6 +2679,7 @@ MEDIARR/
 ├── media-index.js               # Keyframe index of MKV files, for exact converted streams
 ├── media-health.js              # Unplayable media: finds items Plex has no video details for, repairs them via Plex/Radarr/Sonarr
 ├── arr-maintenance.js           # Radarr/Sonarr/Lidarr: zipped backups (built-in ZIP writer), defragmenting via Housekeeping
+├── download-guard.js            # Download guard: checks Radarr/Sonarr downloads in SABnzbd, removes bad ones
 ├── watch-history.js             # Watch history: plays from Plex, MEDIARR's player and direct links, with stream type, IP and device
 ├── link-convert.js              # Converted direct links: MP4/WebM/MKV conversions, cached, streamed while converting
 ├── plex-maintenance.js          # Plex maintenance: database fragmentation (read-only), optimize, cleanups, performance settings
