@@ -2860,6 +2860,58 @@ async function proxyTmdb (subPath, res) {
     sendJSON(res, 502, { message: 'TMDB error: ' + e.message });
   }
 }
+/* ---------- IMDb ratings for TMDB titles (2.28): TMDB → IMDb id → Cinemeta's imdbRating, cached on disk ---------- */
+const IMDB_FILE = path.join(DATA_DIR, 'imdb-ratings.json');
+let imdbCache = null, imdbSaveTimer = null;
+const imdbInflight = new Map();
+function imdbCacheLoad () {
+  if (imdbCache) return imdbCache;
+  imdbCache = new Map();
+  try { const j = JSON.parse(fs.readFileSync(IMDB_FILE, 'utf8')); for (const k of Object.keys(j || {})) imdbCache.set(k, j[k]); } catch (_) {}
+  return imdbCache;
+}
+function imdbCacheSave () {
+  clearTimeout(imdbSaveTimer);
+  imdbSaveTimer = setTimeout(() => {
+    const now = Date.now(), o = {};
+    for (const [k, v] of imdbCache) if (v && v.exp > now) o[k] = v;
+    try { fs.writeFileSync(IMDB_FILE + '.tmp', JSON.stringify(o)); fs.renameSync(IMDB_FILE + '.tmp', IMDB_FILE); } catch (e) { console.log('  imdb ratings: ' + e.message); }
+  }, 3000);
+  if (imdbSaveTimer.unref) imdbSaveTimer.unref();
+}
+async function imdbRatingOf (type, id) {
+  const key = type + ':' + id, cache = imdbCacheLoad(), hit = cache.get(key);
+  if (hit && hit.exp > Date.now()) return hit;
+  if (imdbInflight.has(key)) return imdbInflight.get(key);
+  const job = (async () => {
+    const ext = await tmdbJson('/' + type + '/' + id + '/external_ids');
+    if (!ext) return null;                                  // TMDB didn't answer: don't remember anything
+    const imdb = /^tt\d+$/.test(String(ext.imdb_id || '')) ? ext.imdb_id : '';
+    let rating = null;
+    if (imdb) {
+      try {
+        const up = await upstream(CINEMETA + '/meta/' + (type === 'tv' ? 'series' : 'movie') + '/' + imdb + '.json', { headers: { Accept: 'application/json' }, timeout: 15000 });
+        if (up.status >= 400) return null;
+        const m = (JSON.parse(up.body.toString('utf8')) || {}).meta || {};
+        const r = parseFloat(m.imdbRating);
+        if (r > 0 && r <= 10) rating = Math.round(r * 10) / 10;
+      } catch (_) { return null; }
+    }
+    // scores move slowly: keep a rating for a week, "no rating" for two days
+    const v = { imdb, rating, exp: Date.now() + (rating != null ? 7 : 2) * 86400000 };
+    cache.set(key, v); imdbCacheSave();
+    return v;
+  })().finally(() => imdbInflight.delete(key));
+  imdbInflight.set(key, job);
+  return job;
+}
+async function imdbRatings (keys) {
+  const out = {}, list = keys.slice();
+  const worker = async () => { while (list.length) { const k = list.shift(); const [t, id] = k.split(':'); const v = await imdbRatingOf(t, id).catch(() => null); out[k] = v ? { imdb: v.imdb || null, rating: v.rating } : null; } };
+  await Promise.all(Array.from({ length: Math.min(8, list.length) }, worker));
+  return out;
+}
+
 async function plexScan (res) {
   const cfg = readConfig().plex;
   if (!cfg.url || !cfg.token) return sendJSON(res, 400, { message: 'Plex is not configured yet' });
@@ -9000,6 +9052,12 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/lidarr/'))   return proxyArr('lidarr', p.slice('/api/lidarr'.length) + u.search, req, res);
     if (p.startsWith('/api/cinemeta/')) return proxyCinemeta(p.slice('/api/cinemeta'.length) + u.search, res);
     if (p.startsWith('/api/tmdb/'))     return proxyTmdb(p.slice('/api/tmdb'.length) + u.search, res);
+    if (p === '/api/imdb-ratings' && req.method === 'GET') {
+      // ?ids=movie:603,tv:1399 (TMDB ids, up to 100) → { ratings: { 'movie:603': { imdb, rating } | null } }; null = couldn't look it up
+      if (!readConfig().tmdb.apiKey) return sendJSON(res, 400, { message: 'TMDB is not configured yet' });
+      const keys = [...new Set(String(u.searchParams.get('ids') || '').split(',').map(x => x.trim()).filter(x => /^(movie|tv):\d{1,9}$/.test(x)))].slice(0, 100);
+      return sendJSON(res, 200, { ratings: await imdbRatings(keys) });
+    }
     if (p.startsWith('/api/plex/')) {
       // Raw passthrough uses the server owner's Plex token, so it is admin-only.
       // Per-user Plex features use the dedicated /api/plex/* routes above.

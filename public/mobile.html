@@ -59,6 +59,9 @@
   .mcard .body{ padding:.5rem .6rem .6rem; display:flex; flex-direction:column; gap:.35rem; flex:1; }
   .mcard .t{ font-size:.85rem; font-weight:700; line-height:1.15; }
   .mcard .y{ font-size:.72rem; color:var(--bs-secondary-color); }
+  .mcard .y .score{ color:var(--gold); font-weight:700; white-space:nowrap; }
+  .hol-sort{ display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+  .hol-sort select{ width:auto; flex:1; min-width:9rem; max-width:14rem; }
   .mcard .tag{ position:absolute; top:.4rem; left:.4rem; font-size:.62rem; }
   .mcard .fav-btn{ position:absolute; top:.35rem; right:.35rem; z-index:3; background:rgba(0,0,0,.55); border:none; border-radius:50%; width:27px; height:27px; color:#fff; font-size:14px; line-height:1; display:flex; align-items:center; justify-content:center; padding:0; }
   .mcard .fav-btn.on{ color:#ff4d6d; }
@@ -746,7 +749,7 @@ async function loadStudioPages(){ if(studioState.done)return; const page=studioS
 function holidayFromTextM(v){
   const H=window.MediarrHolidays; if(!H) return;
   const id=H.exact(v);
-  if(id){ if(!holidayStateM||holidayStateM.id!==id) pickHolidayM(id); else { pager={ hasMore:holidayMoreM, loadMore:loadHolidayPagesM }; renderItems(holidayStateM.items, holidayStateM.label); } return; }
+  if(id){ if(!holidayStateM||holidayStateM.id!==id) pickHolidayM(id); else { pager={ hasMore:holidayMoreM, loadMore:holidayLoadMoreM }; renderItems(holidayStateM.items, holidayStateM.label); } return; }
   holidayStateM=null; showHolidaysM(v);
 }
 function showHolidaysM(filter){
@@ -763,29 +766,48 @@ function showHolidaysM(filter){
   $('results').querySelectorAll('[data-holiday]').forEach(b=> b.onclick=()=>pickHolidayM(b.dataset.holiday));
 }
 const holidayMoreM=()=>!!holidayStateM&&((kindFilter!=='series'&&!holidayStateM.movie.done)||(kindFilter!=='movie'&&!holidayStateM.tv.done));
-async function pickHolidayM(id){
+async function pickHolidayM(id,sort){
   const H=window.MediarrHolidays, h=H&&H.get(id); if(!h) return;
+  sort=sort||(holidayStateM&&holidayStateM.id===id?holidayStateM.sort:H.savedSort());
   if(!isConfigured('tmdb')){ pager=null; return state('Holidays need a TMDB key (Settings).'); }
   spinner('Finding '+h.name+' movies & shows…');
-  holidayStateM={ id:h.id, label:h.icon+' '+esc(h.name)+' · movies & TV', ids:[], movie:{page:0,total:1,done:false}, tv:{page:0,total:1,done:false}, items:[], keys:new Set() };
+  holidayStateM={ id:h.id, sort, label:h.icon+' '+esc(h.name)+' · movies & TV', ids:[], movie:{page:0,total:1,done:false}, tv:{page:0,total:1,done:false}, items:[], keys:new Set() };
   try{
     holidayStateM.ids=await H.keywordIds(h.id, tmdb);
     if(!holidayStateM||holidayStateM.id!==h.id) return;
     if(!holidayStateM.ids.length){ pager=null; return failState('Couldn’t look up '+esc(h.name)+' on TMDB.'); }
-    await loadHolidayPagesM();
-    pager={ hasMore:holidayMoreM, loadMore:loadHolidayPagesM };
+    const say=(d,t)=>{ if(holidayStateM&&holidayStateM.id===h.id) spinner('Getting IMDb ratings… '+d+' of '+t); };
+    await loadHolidayPagesM(say);
+    if(holidayStateM&&holidayStateM.id===h.id&&sort==='imdb') await loadHolidayPagesM(say);   // rank a bigger pool by IMDb
+    if(!holidayStateM||holidayStateM.id!==h.id) return;
+    pager={ hasMore:holidayMoreM, loadMore:holidayLoadMoreM };
     renderItems(holidayStateM.items, holidayStateM.label);
   }catch(e){ pager=null; failState('Search failed: '+esc(e.message)); }
 }
-async function loadHolidayPagesM(){
+async function loadHolidayPagesM(onProgress){
   const H=window.MediarrHolidays, S=holidayStateM; if(!S) return;
   for(const type of ['movie','tv']){ const st=S[type]; if(st.done) continue;
-    const page=st.page+1; const d=await tmdb(H.discover(type, S.ids, page, {}));
+    const page=st.page+1; const d=await tmdb(H.discover(type, S.ids, page, { sort:S.sort }));
+    if(holidayStateM!==S) return;
     st.page=page; st.total=Math.min(d.total_pages||1,500); if(page>=st.total)st.done=true;
-    (d.results||[]).forEach(r=>{ if(!r.poster_path)return; const key=type+':'+r.id; if(!S.keys.has(key)){ S.keys.add(key); S.items.push(tmdbItem(r,type==='movie'?'movie':'series')); } });
+    (d.results||[]).forEach(r=>{ if(!r.poster_path)return; const key=type+':'+r.id; if(!S.keys.has(key)){ S.keys.add(key);
+      S.items.push(Object.assign(tmdbItem(r,type==='movie'?'movie':'series'), { _rk:key, _va:r.vote_average||0, _vc:r.vote_count||0, _date:r.release_date||r.first_air_date||'' })); } });
   }
-  S.items.sort((a,b)=>(b._pop||0)-(a._pop||0)); lastItems=S.items;
+  if(S.sort==='imdb'){
+    const need=S.items.filter(i=>i._imdb===undefined);
+    if(need.length){ const r=await H.imdbRatings(need.map(i=>i._rk), onProgress); if(holidayStateM!==S) return; need.forEach(i=>{ i._imdb=r[i._rk]; }); }
+  }
+  const imdbOf=i=>i._imdb==null?-1:i._imdb;
+  S.items.sort(S.sort==='imdb' ? (a,b)=>(imdbOf(b)-imdbOf(a))||(b._vc-a._vc)
+    : S.sort==='rated' ? (a,b)=>b._va-a._va
+    : S.sort==='new' ? (a,b)=>String(b._date).localeCompare(String(a._date))
+    : (a,b)=>(b._pop||0)-(a._pop||0));
+  // the score the list is sorted by, shown on each card
+  S.items.forEach(i=>{ i._score = S.sort==='imdb' ? (i._imdb!=null?'★ '+i._imdb.toFixed(1)+' IMDb':'') : S.sort==='rated'&&i._vc ? '★ '+Number(i._va).toFixed(1)+' TMDB' : ''; });
+  lastItems=S.items;
 }
+// Load more / Show all show the IMDb lookup's progress on their button
+const holidayLoadMoreM=()=>loadHolidayPagesM((d,t)=>{ const b=$('allBtn')&&$('allBtn').disabled?$('allBtn'):$('moreBtn'); if(b) b.textContent='IMDb ratings… '+d+'/'+t; });
 /* a plain title search for a holiday ("christmas", "halloween movies") offers the holiday's list */
 function holidayBannerM(query){
   const H=window.MediarrHolidays; if(!H||!isConfigured('tmdb')) return '';
@@ -809,7 +831,12 @@ function paint(){
   if(!filtered.length){ $('results').innerHTML=head+'<div class="col-12"><div class="state">'+(lastItems.length?'Nothing matches this filter.':'Nothing found.')+'</div></div>'; }
   else { $('results').innerHTML = head + filtered.map(cardHtml).join(''); bindCards(filtered); }
   if(mode==='title' && q && q.length>=3){ const hb=holidayBannerM(q); if(hb){ $('results').insertAdjacentHTML('afterbegin', hb); const b=$('holBannerM'); if(b) b.onclick=()=>{ const id=b.dataset.holiday, h=window.MediarrHolidays.get(id); $('q').value=h?h.name:''; const sb=document.querySelector('.seg button[data-mode="holiday"]'); if(sb) sb.click(); }; } }
-  if(mode==='holiday' && holidayStateM && lastItems===holidayStateM.items){ $('results').insertAdjacentHTML('afterbegin','<div class="col-12 mb-1"><button class="btn btn-sm btn-outline-secondary" id="holBackM">← All holidays</button></div>'); $('holBackM').onclick=()=>{ holidayStateM=null; $('q').value=''; showHolidaysM(''); }; }
+  if(mode==='holiday' && holidayStateM && lastItems===holidayStateM.items){
+    const S=holidayStateM, rated=S.sort==='imdb'?lastItems.filter(i=>i._imdb!=null).length:0;
+    $('results').insertAdjacentHTML('afterbegin','<div class="col-12 mb-2"><div class="hol-sort"><button class="btn btn-sm btn-outline-secondary" id="holBackM">← All holidays</button><select class="form-select form-select-sm" id="holSortM" aria-label="Sort">'+window.MediarrHolidays.SORTS.map(([v,l])=>'<option value="'+v+'"'+(S.sort===v?' selected':'')+'>'+l+'</option>').join('')+'</select></div>'+(S.sort==='imdb'?'<div class="small text-secondary mt-1">The best-known ones, ranked by IMDb rating ('+rated+' rated). Load more to rank more.</div>':'')+'</div>');
+    $('holBackM').onclick=()=>{ holidayStateM=null; $('q').value=''; showHolidaysM(''); };
+    $('holSortM').onchange=e=>{ window.MediarrHolidays.saveSort(e.target.value); pickHolidayM(S.id, e.target.value); };
+  }
   // Load more
   const more=$('more');
   if(pager && pager.hasMore && pager.hasMore()){
@@ -1159,7 +1186,7 @@ function cardHtml(it){
     : `<button class="btn ${it.kind==='movie'?'btn-gold':'btn-outline-gold'} btn-sm add-sm" data-add>＋ Add</button>`;
   return `<div class="col-6 col-md-4 col-lg-3"><div class="mcard" data-key="${esc(it.kind+':'+(it.imdb||it.tmdb))}">
     ${poster}${badge}${chk}${fav}${seen}${wl}
-    <div class="body"><div class="t">${esc(it.title)}</div><div class="y">${esc(it.year||'')}</div>${addBtn}</div>
+    <div class="body"><div class="t">${esc(it.title)}</div><div class="y">${esc(it.year||'')}${it._score?(it.year?' · ':'')+'<span class="score">'+esc(it._score)+'</span>':''}</div>${addBtn}</div>
   </div></div>`;
 }
 function bindCards(items){

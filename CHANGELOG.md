@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.28.0
+
+### Holiday search
+
+- **Sort by IMDb rating.** Holiday results can be sorted by **Most popular**, **IMDb rating**, **TMDB rating** (was “Highest rated”) or **Newest**. IMDb rating ranks the holiday's best-known titles (most votes on TMDB) by their IMDb score, highest first, with titles that have none last; **Load more** ranks more. Ratings come from each title's IMDb id (TMDB) and Cinemeta, and are cached in `imdb-ratings.json` for a week. New `GET /api/imdb-ratings`.
+- **Cards show the score** the list is sorted by (★ 8.2 IMDb, or ★ 7.4 TMDB).
+- **Phones get the Sort menu** next to ← All holidays.
+- The sort you pick is remembered for every holiday.
+
 ## 2.27.0
 
 ### Download guard
