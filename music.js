@@ -150,7 +150,8 @@ function createMusicLibrary (opts) {
   /* ---------- scanning ---------- */
   // How many folders are listed, files checked and files read at once. Higher numbers
   // matter most on NAS / network shares, where every file operation is a round trip.
-  const WALK_AT_ONCE = 8, STAT_AT_ONCE = 32, READ_AT_ONCE = Math.max(1, Math.min(64, Number(process.env.MEDIARR_MUSIC_SCAN_THREADS) || 12));
+  const LIVE_UPDATE_MS = Number(process.env.MEDIARR_MUSIC_LIVE_MS) || 30000;
+  const WALK_AT_ONCE = 8, STAT_AT_ONCE = 32, READ_AT_ONCE = Math.max(1, Math.min(64, Number(process.env.MEDIARR_MUSIC_SCAN_THREADS) || 32));   // 32 (2.29): reads wait on the disk or network, not the CPU
   async function walk (roots, onAudio) {
     const visited = new Set();   // real paths of folders already listed
     const result = { roots: {}, images: new Map() };
@@ -282,8 +283,11 @@ function createMusicLibrary (opts) {
         if (!o.full && old && old.size === st.size && old.mtime === Math.round(st.mtimeMs) && old.root === f.root) { result.unchanged++; return; }
         toRead.push({ f, st, old });
       })));
-      scanState.phase = 'Reading tags'; scanState.total = toRead.length; scanState.done = 0;
+      scanState.phase = 'Reading tags'; scanState.total = toRead.length; scanState.done = 0; scanState.phaseAt = Date.now(); scanState.unchanged = result.unchanged;
       const readLimit = limiter(READ_AT_ONCE), batch = [];
+      // show new songs while a long scan is still going: every ~30 s the library is marked changed, so the player reloads it
+      let shownAt = Date.now(), fresh = 0;
+      const showSoFar = () => { if (fresh && Date.now() - shownAt >= LIVE_UPDATE_MS) { flush(); gen = Date.now(); indexes.clear(); artMap.clear(); shownAt = Date.now(); fresh = 0; } };
       const flush = () => { if (batch.length) { store.music.upsertTracks(batch.splice(0).map(rowOf)); } };
       await Promise.all(toRead.map(x => readLimit(async () => {
         let info;
@@ -293,7 +297,7 @@ function createMusicLibrary (opts) {
         if (x.old) result.updated++; else result.added++;
         tracks.set(t.id, t); batch.push(t);
         if (batch.length >= 200) flush();
-        scanState.done++;
+        scanState.done++; fresh++; showSoFar();
       })));
       flush();
       // remove what is gone, but never from a folder that is currently missing or empty

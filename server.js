@@ -5,6 +5,10 @@
  * Run:  node server.js     (optionally PORT=xxxx node server.js)
  */
 'use strict';
+// File reads (music tags, artwork, ffprobe-free scans) run on Node's background threads, 4 by default. On a NAS or
+// network share each read waits on the network, so 4 at a time made music scans ~7x slower (2.29). Set before any
+// file work starts; UV_THREADPOOL_SIZE in the environment still wins.
+if (!process.env.UV_THREADPOOL_SIZE) process.env.UV_THREADPOOL_SIZE = '32';
 const http  = require('http');
 const https = require('https');
 const fs    = require('fs');

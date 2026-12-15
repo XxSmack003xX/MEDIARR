@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.29.0
+
+### Music
+
+- **Much faster music scans on a NAS or network share.** File reads ran on Node's 4 background threads, so the scan's parallel reads waited in line on every network round trip. MEDIARR now uses 32 threads (`UV_THREADPOOL_SIZE`, unless you set it) and reads 32 songs at a time (`MEDIARR_MUSIC_SCAN_THREADS`, was 12). On a simulated slow share, 800 songs went from 60 s to under 8 s.
+- **New songs show up during a long scan**, about every 30 seconds, instead of only when it finishes.
+- **The scan banner says more**: “Reading new and changed songs · 3,546 of 5,327 · about 4 min left”, and how many unchanged songs were skipped.
+
 ## 2.28.0
 
 ### Holiday search
