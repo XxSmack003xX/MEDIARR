@@ -765,8 +765,17 @@ function paintScanBanner(){
   const b=$('#scanBanner'); if(!b)return;
   const st=S.status||{};
   if(!st.scanning){b.remove();return;}
-  const p=st.progress||{};
-  b.querySelector('.grow').innerHTML='<b>Scanning your music…</b><div class="muted" style="font-size:12.5px">'+esc(p.phase||'Working')+(p.total?' · '+p.done+' of '+p.total:p.found?' · '+p.found+' files found':'')+'</div><div class="bar-prog"><i style="width:'+(p.total?Math.round(p.done/p.total*100):8)+'%"></i></div>';
+  const p=st.progress||{}, n=v=>Number(v||0).toLocaleString();
+  let line=esc(p.phase||'Working');
+  if(p.phase==='Reading tags'&&p.total){
+    line='Reading new and changed songs · '+n(p.done)+' of '+n(p.total);
+    // time left, once there's enough to go on
+    const el=(Date.now()-(p.phaseAt||Date.now()))/1000;
+    if(p.done>=40&&el>=5&&p.done<p.total){ const left=(p.total-p.done)*el/p.done; line+=' · '+(left<60?'under a minute':'about '+Math.round(left/60)+' min')+' left'; }
+    if(p.unchanged) line+='<br>'+n(p.unchanged)+' unchanged songs skipped · new songs appear as they’re found';
+  } else if(p.total) line+=' · '+n(p.done)+' of '+n(p.total);
+  else if(p.found) line+=' · '+n(p.found)+' files found';
+  b.querySelector('.grow').innerHTML='<b>Scanning your music…</b><div class="muted" style="font-size:12.5px">'+line+'</div><div class="bar-prog"><i style="width:'+(p.total?Math.round(p.done/p.total*100):8)+'%"></i></div>';
 }
 function scanBannerHtml(){ return S.status&&S.status.scanning?'<div class="banner" id="scanBanner"><div class="grow"></div></div>':''; }
 

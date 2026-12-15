@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.29
+
+- **Music scans are much faster** on a NAS or network share (about 8x in testing): MEDIARR reads 32 songs at a time on 32 background threads instead of being held to Node's 4. New songs appear in the player while a long scan is still running, and the banner shows what's left and about how long.
+
 ## MEDIARR 2.28
 
 - **Holiday search sorts by IMDb rating**: the best-known holiday movies and shows ranked by their IMDb score, shown on each card. Phones get the sort menu too (Most popular, IMDb rating, TMDB rating, Newest). See [Holiday search](#holiday-search).
@@ -255,7 +259,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.28.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.29.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -274,7 +278,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.28.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.29.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -1143,7 +1147,8 @@ Every signed-in person can play the library. Only admins see folder paths, brows
 - Tags are read straight from the files: ID3v1/v2.2–2.4 and APE for MP3, Vorbis comments for FLAC/OGG/Opus, iTunes atoms for M4A/ALAC, and RIFF/AIFF chunks for WAV and AIFF. Other formats are read with ffprobe.
 - Songs with no tags still appear, named from the file and folder names (`07 - Song Title.mp3` → track 7, "Song Title").
 - Rescans are incremental: only new or changed files are read again. Several folders are listed and several songs read at once, and each song's tags are read in one or two disk reads, which matters most for music on a NAS, network share or spinning disk. A first scan of 6,000 songs takes about a second on a local SSD, and a check for new music a fraction of a second.
-- `MEDIARR_MUSIC_SCAN_THREADS` sets how many songs are read at once (default 12, up to 64). A higher number can help a slow network share; a lower one keeps a busy hard disk quieter.
+- `MEDIARR_MUSIC_SCAN_THREADS` sets how many songs are read at once (default 32 since 2.29, up to 64). A higher number can help a slow network share; a lower one keeps a busy hard disk quieter. MEDIARR also runs file reads on 32 background threads (Node's default is 4); set `UV_THREADPOOL_SIZE` to change that. With both at 64 the scan can be faster still on a NAS.
+- Songs already in the library are only read again when their size or date changes, so after the first scan only new and changed songs take time. During a long scan, new songs show up in the player about every 30 seconds instead of only at the end, and the banner shows how many are left and roughly how long it will take.
 - If a music folder disappears (a share that isn't mounted), its songs stay in the library until the folder is back, so playlists and play counts aren't lost.
 - New music is picked up on a schedule (every 12 hours by default), about 90 seconds after Lidarr imports something, and when MEDIARR starts.
 - Files that can't be read are listed under **Music settings** so you can find them.
@@ -2368,7 +2373,8 @@ Treat API keys like passwords. Revoke and regenerate a key if it is exposed.
 | `MEDIARR_HISTORY_POLL_MS` | `10000` | How often Watch history reads Plex's sessions |
 | `MEDIARR_CONVERT_JOBS` | `1` | How many videos converted links convert at the same time |
 | `MEDIARR_PLEX_DATA` | found automatically | Plex's data folder (`Plex Media Server`), for Plex maintenance's database measurements |
-| `MEDIARR_MUSIC_SCAN_THREADS` | `12` | How many songs the music scan reads at once (1–64) |
+| `MEDIARR_MUSIC_SCAN_THREADS` | `32` | How many songs the music scan reads at once (1–64) |
+| `UV_THREADPOOL_SIZE` | `32` | Background threads for file reads (Node's default is 4); MEDIARR sets 32 unless you set it |
 | `MEDIARR_RUNTIME` | `docker` in the official image | `docker` or `node`: overrides how System Update and System info describe the runtime |
 | `MEDIARR_CONTAINER_NAME` | `mediarr` in the included Compose files | Name of MEDIARR's own container, used by one-click updates when the container ID can't be read; keep it equal to `container_name` |
 | `MEDIARR_VERSION` | package version | Runtime version override, mainly for release images |
