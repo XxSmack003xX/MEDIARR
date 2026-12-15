@@ -5,7 +5,8 @@
  *   MediarrHolidays.list(now)            holidays, the next one first, with when they are
  *   MediarrHolidays.match(text)          holidays matching what was typed ("xmas", "4th of july", "halloween movies")
  *   MediarrHolidays.keywordIds(id, tmdb) TMDB keyword ids for a holiday (tmdb = the page's TMDB helper)
- *   MediarrHolidays.discover(type, ids, page, {sort, year})  the TMDB discover path
+ *   MediarrHolidays.discover(type, ids, page, {sort, year})  the TMDB discover path (sort: popular, imdb, rated, new)
+ *   MediarrHolidays.imdbRatings(['movie:603',…], onProgress)  IMDb ratings (2.28)
  */
 (function(){
 'use strict';
@@ -104,12 +105,35 @@ function discover(type,ids,page,o){
   const movie=type==='movie';
   let p='/discover/'+type+'?include_adult=false&page='+(page||1)+'&with_keywords='+encodeURIComponent(ids.join('|'));
   if(o.sort==='rated')p+='&sort_by=vote_average.desc&vote_count.gte='+(movie?150:60);
+  // IMDb rating: TMDB has no IMDb scores, so take the best-known titles (most votes) and rank those by IMDb
+  else if(o.sort==='imdb')p+='&sort_by=vote_count.desc&vote_count.gte='+(movie?50:20);
   else if(o.sort==='new'){const today=new Date().toISOString().slice(0,10);p+=(movie?'&sort_by=primary_release_date.desc&primary_release_date.lte=':'&sort_by=first_air_date.desc&first_air_date.lte=')+today+'&vote_count.gte=5';}
   else p+='&sort_by=popularity.desc';
   if(o.family)p+=movie?'&with_genres=10751':'&with_genres=10751|10762';
   if(o.year&&o.year!=='all')p+=movie?'&primary_release_year='+o.year:'&first_air_date_year='+o.year;
   return p;
 }
+/* IMDb ratings for TMDB titles, through MEDIARR (/api/imdb-ratings), remembered for this visit.
+   keys like 'movie:603' / 'tv:1399'; onProgress(done,total). Resolves to {key:rating|null} */
+const imdbMem=new Map();
+async function imdbRatings(keys,onProgress){
+  const want=[...new Set(keys)].filter(k=>!imdbMem.has(k));
+  let done=keys.length-want.length;
+  for(let i=0;i<want.length;i+=25){
+    const part=want.slice(i,i+25);
+    try{
+      const r=await fetch('/api/imdb-ratings?ids='+encodeURIComponent(part.join(',')),{credentials:'same-origin'});
+      const j=r.ok?await r.json():{};
+      part.forEach(k=>{const v=j.ratings&&j.ratings[k];if(v!==undefined&&v!==null)imdbMem.set(k,v.rating);});
+    }catch(_){}
+    done+=part.length; if(onProgress)onProgress(Math.min(done,keys.length),keys.length);
+  }
+  const out={};keys.forEach(k=>{out[k]=imdbMem.has(k)?imdbMem.get(k):null;});return out;
+}
+/* the sort picked last time, for every holiday */
+const SORTS=[['popular','Most popular'],['imdb','IMDb rating'],['rated','TMDB rating'],['new','Newest']];
+function savedSort(){try{const v=localStorage.getItem('mediarr.holidaySort');return SORTS.some(s=>s[0]===v)?v:'popular';}catch(_){return 'popular';}}
+function saveSort(v){try{localStorage.setItem('mediarr.holidaySort',v);}catch(_){}}
 const get=id=>{const h=H.find(x=>x.id===id);return h?{id:h.id,name:h.name,icon:h.icon}:null;};
-window.MediarrHolidays={list,match,exact,keywordIds,discover,get,all:H.map(h=>h.id)};
+window.MediarrHolidays={list,match,exact,keywordIds,discover,imdbRatings,SORTS,savedSort,saveSort,get,all:H.map(h=>h.id)};
 })();

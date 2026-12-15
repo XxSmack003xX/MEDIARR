@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.28
+
+- **Holiday search sorts by IMDb rating**: the best-known holiday movies and shows ranked by their IMDb score, shown on each card. Phones get the sort menu too (Most popular, IMDb rating, TMDB rating, Newest). See [Holiday search](#holiday-search).
+
 ## MEDIARR 2.27
 
 - **Download guard**: checks what Radarr and Sonarr download through SABnzbd and removes the ones they can't import: fake releases with programs in them, password-protected ones, ones with no video, and ones named for a different movie or episode. Radarr or Sonarr blocklists the release and grabs another. Downloads that are right but blocked over their name ("matched by ID", "unable to parse") are imported instead, the way you would on the Manual Import screen. See [Download guard](#download-guard).
@@ -251,7 +255,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.27.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.28.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -270,7 +274,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.27.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.28.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -1028,7 +1032,9 @@ New Year's · Lunar New Year · Valentine's Day · St. Patrick's Day · Easter �
 
 The list starts with the next holiday, and those coming up within about six weeks are marked **Coming up** with how many days away they are. Pick one, or type it: what you type narrows the list, and a holiday's name or a common way of saying it opens it straight away ("xmas", "santa", "spooky", "new years", "4th of july", "turkey day", "valentines", "chinese new year", "halloween movies"…).
 
-Results are movies and TV shows TMDB has tagged with that holiday's keywords (for Christmas: Christmas, Christmas Eve, Santa Claus, Christmas tree, Christmas carol and more), so they're themed around it, not just titles with the word in them. They work like every other search: the All / Movies / TV filter, **Hide added**, the in-library check, **Add to Radarr/Sonarr**, **Load more**, **Show all** and **Auto add all**. Sort by **most popular**, **highest rated** or **newest**, narrow to a **year**, or show **family & kids** titles only.
+Results are movies and TV shows TMDB has tagged with that holiday's keywords (for Christmas: Christmas, Christmas Eve, Santa Claus, Christmas tree, Christmas carol and more), so they're themed around it, not just titles with the word in them. They work like every other search: the All / Movies / TV filter, **Hide added**, the in-library check, **Add to Radarr/Sonarr**, **Load more**, **Show all** and **Auto add all**. Sort by **Most popular**, **IMDb rating**, **TMDB rating** or **Newest** (on phones too; the choice is remembered for every holiday), narrow to a **year**, or show **family & kids** titles only (desktop).
+
+**IMDb rating**: TMDB doesn't have IMDb scores, so MEDIARR takes the best-known titles for the holiday (those with the most votes on TMDB, two pages to start), looks up each one's IMDb rating (its IMDb id from TMDB, then the rating from Cinemeta, the IMDb-based catalog MEDIARR already uses for title search) and ranks them, highest first; ties go to the title with more votes, and titles without an IMDb rating come last. Each card shows its rating (★ 8.2 IMDb). **Load more** ranks more titles. Ratings are saved in `imdb-ratings.json` in the data folder for a week, so the next time is instant. With **TMDB rating**, the cards show TMDB's score instead. API: `GET /api/imdb-ratings?ids=movie:603,tv:1399` (signed in; up to 100 TMDB ids).
 
 A plain title search for a holiday ("christmas") also shows a **See all Christmas movies & shows** banner above the title results. Holiday search needs a TMDB key; the keywords are looked up once and remembered. A link such as `/?mode=holiday&q=halloween` opens a holiday directly.
 
