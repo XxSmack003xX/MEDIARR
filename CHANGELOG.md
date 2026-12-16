@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.30.0
+
+### Radarr & Sonarr maintenance
+
+- **Clean up finished movies.** Takes movies off Radarr's list once their file is WEB (WEB-DL/WEBRip), BluRay (incl. BR-DISK) or Remux; pick which of the three count. The files stay on disk. CAM/TELESYNC/TELECINE/workprint, screener, DVD, HDTV and unknown-source files, and movies with no file yet, are kept so Radarr keeps looking.
+- **Find movies** previews what would go (title, quality, size, with a tick box each) and what's kept and why; removing asks once more.
+- **Back up Radarr before removing** (on by default): a fresh Radarr backup plus `removed-movies.json`, saved as `…_before-cleanup.zip` with the other backups. If the backup fails, nothing is removed.
+- **Don't let import lists add them back** (on by default) adds Radarr list exclusions. Each picked movie is checked again just before removing; ones that no longer qualify are left alone.
+- Long file names in this window's history and backup lists now wrap instead of pushing the window off the side of a phone screen.
+
 ## 2.29.0
 
 ### Music
