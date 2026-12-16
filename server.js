@@ -1427,7 +1427,7 @@ async function downloadActivitySnapshot (me, historyLimit) {
    Everything that isn't regenerable gets snapshotted: settings, users, favorites,
    activity, RSS state, blocklist. Caches are deliberately excluded. */
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-const BACKUP_FILES = ['config.json', 'users.json', 'favorites.json', 'adds.json', 'rss.json', 'blocked.json', 'autoadd.json', 'watch-progress.json', 'v2-state.json', 'music.json'];
+const BACKUP_FILES = ['config.json', 'users.json', 'favorites.json', 'adds.json', 'kept-movies.json', 'rss.json', 'blocked.json', 'autoadd.json', 'watch-progress.json', 'v2-state.json', 'music.json'];
 /* Since 2.2 these four live in mediarr.db. Backups still store them under their old
    file names and formats, so 2.2 restores older backups, and older versions can
    still read a 2.2 backup. */
@@ -4084,8 +4084,11 @@ const mediaHealth = require('./media-health').createMediaHealth({
 const plexCare = require('./plex-maintenance').createPlexCare({
   readConfig, writeConfig, upstream, normUrl, dataDir: DATA_DIR, notify: (...a) => notify(...a), sendJSON, readBody, log: m => console.log('  ' + m)
 });
+// movies the finished-movies cleanup took off Radarr's list: still shown as added, listed and playable (2.30)
+const keptMovies = require('./kept-movies').createKeptMovies({ dataDir: DATA_DIR, log: m => console.log('  ' + m) });
 const arrCare = require('./arr-maintenance').createArrCare({
-  readConfig, writeConfig, normUrl, dataDir: DATA_DIR, sendJSON, readBody, notify: (...a) => notify(...a), version: APP_VERSION, log: m => console.log('  ' + m)
+  readConfig, writeConfig, normUrl, dataDir: DATA_DIR, sendJSON, readBody, notify: (...a) => notify(...a), version: APP_VERSION, log: m => console.log('  ' + m),
+  kept: keptMovies, libraryChanged: () => { invalidateLive('radarr'); scheduleLibraryReconcile('radarr', 500); }
 });
 const downloadGuard = require('./download-guard').createDownloadGuard({
   readConfig, writeConfig, upstream, normUrl, sabCall: (...a) => sabCall(...a), dataDir: DATA_DIR, sendJSON, readBody, notify: (...a) => notify(...a), log: m => console.log('  ' + m)
@@ -4908,9 +4911,15 @@ async function addToArr (b, me, req, opts) {
     if (b.seasonFolder != null) body.seasonFolder = b.seasonFolder !== false;
     if (b.languageProfileId != null && Number(b.languageProfileId)) body.languageProfileId = Number(b.languageProfileId);
   }
+  if (isMovie) {
+    // a movie MEDIARR kept after a cleanup goes back in its own folder, so Radarr finds the file that's there
+    const k = keptMovies.find({ tmdbId: hit.tmdbId || b.tmdbId, imdbId: hit.imdbId || b.imdbId });
+    if (k && k.path && !b.rootFolderPath) { body.path = k.path; body.rootFolderPath = k.rootFolderPath || String(k.path).replace(/[\\/]+[^\\/]+[\\/]*$/, '') || body.rootFolderPath; }
+  }
   if (!body.rootFolderPath) return { status: 400, body: { ok: false, message: 'No root folder set for ' + svc + ' — pick one in Settings' } };
   const created = await arrCreate(svc, body);
   if (!created.ok) { logError(svc + ':add', created.message, 'title=' + (hit.title || b.title || '')); return { status: 502, body: { ok: false, message: created.message } }; }
+  if (isMovie && created.data) keptMovies.sync([created.data]);   // Radarr has it again
   if (created.data && created.data.id) upsertLibCacheItem(svc, created.data);
   if (svc === 'sonarr') scheduleLibraryReconcile('sonarr', 1500);
   invalidateLive(svc);
@@ -5001,6 +5010,7 @@ async function movieFileInfo (movieId) {
   if (!got.ok) return { ok: false, message: 'Could not read the movie from Radarr' };
   const mv = got.item;
   let f = mv.movieFile || null;
+  if (mv.kept) return movieFileInfoOf(mv, f);
   if (!f && mv.hasFile) {
     for (const base of ['/api/v3/moviefile?movieId=', '/api/v1/moviefile?movieId=', '/api/moviefile?movieId=']) {
       const raw = await arrRaw('radarr', base + movieId, 30000);
@@ -5010,6 +5020,10 @@ async function movieFileInfo (movieId) {
       }
     }
   }
+  return movieFileInfoOf(mv, f);
+}
+// the file details from a movie and its file (Radarr's, or the copy MEDIARR kept after a cleanup)
+function movieFileInfoOf (mv, f) {
   const langNames = x => {
     const l = [];
     if (Array.isArray(x)) for (const v of x) { if (v) l.push(v.name || v); }
@@ -5118,6 +5132,11 @@ async function findArrMediaForDetail (svc, q) {
   if (!raw) {
     const all = await arrListAll(svc, svc === 'radarr' ? '/api/v3/movie' : '/api/v3/series');
     if (all.ok) raw = all.items.find(matches) || null;
+  }
+  if (!raw && svc === 'radarr') {
+    // not in Radarr any more, but kept by MEDIARR after a cleanup: its file is still there
+    const k = keptMovies.find({ tmdbId, imdbId }) || (titleKey ? keptMovies.list().find(m => matches(Object.assign({}, m, { id: null }))) : null);
+    if (k) { raw = keptMovies.asRadarrItem(k); if (!imdbId) imdbId = k.imdbId || ''; if (!tmdbId) tmdbId = k.tmdbId || null; }
   }
   return { configured, inLibrary: !!raw, item: raw, imdbId, tmdbId, tvdbId };
 }
@@ -5486,12 +5505,13 @@ async function unifiedMediaDetail (q, me) {
     qualityProfileId: found.item && found.item.qualityProfileId || null,
     status: found.item && found.item.status || '',
     minimumAvailability: found.item && found.item.minimumAvailability || '',
-    seriesType: found.item && found.item.seriesType || ''
+    seriesType: found.item && found.item.seriesType || '',
+    kept: !!(found.item && found.item.kept), keptAt: found.item && found.item.keptAt || null
   };
 
   let media = null, tv = null;
   if (found.inLibrary && found.item) {
-    if (type === 'movie') media = await movieFileInfo(found.item.id);
+    if (type === 'movie') media = found.item.kept ? movieFileInfoOf(found.item, found.item.movieFile) : await movieFileInfo(found.item.id);
     else tv = await sonarrFileSummary(found.item.id);
   }
 
@@ -5693,6 +5713,13 @@ async function liveLibraryIds (svc, force) {
     if (done && x.imdbId) ids.file.push(x.imdbId);
   }
   ids.count = r.items.length;
+  if (svc === 'radarr') {
+    keptMovies.sync(r.items);
+    for (const m of keptMovies.list()) {   // kept by MEDIARR after a cleanup: still in the library
+      ids.tmdb.push(String(m.tmdbId)); if (m.imdbId) { ids.imdb.push(m.imdbId); if (m.movieFile) ids.file.push(m.imdbId); }
+      if (m.imdbId) rememberExt('movie', m.tmdbId, m.imdbId, null);
+    }
+  }
   liveIdx[svc] = { ts: Date.now(), ids };
   return Object.assign({}, ids, { ts: Date.now(), ageSeconds: 0, live: true });
 }
@@ -7162,7 +7189,7 @@ async function scanLibrary (svc) {
   }
   const list = res.items;
   libScanErr[svc] = '';
-  const items = list.map(x => slimItem(x, svc)).sort((a, b) => String(a.sortTitle || '').localeCompare(String(b.sortTitle || '')));
+  const items = withKept(svc, list, list.map(x => slimItem(x, svc)).sort((a, b) => String(a.sortTitle || '').localeCompare(String(b.sortTitle || ''))));
   const c = readLibCache();
   c[svc] = { items, ts: Date.now(), count: items.length };
   writeLibCache();
@@ -7191,6 +7218,14 @@ function scheduleLibScan () {
   const mins = Math.max(60, Number(cfg.intervalMinutes) || 360);      // hard floor: 60 minutes
   libScanTimer = setTimeout(async () => { await scanAllLibraries('scheduled'); scheduleLibScan(); }, mins * 60000);
   if (libScanTimer.unref) libScanTimer.unref();
+}
+// Radarr's movies plus the ones MEDIARR kept after a cleanup (marked kept, no Radarr id)
+function withKept (svc, raw, items) {
+  if (svc !== 'radarr') return items;
+  keptMovies.sync(raw);
+  const have = new Set(items.map(x => String(x.tmdbId || '')));
+  const extra = keptMovies.list().filter(m => !have.has(String(m.tmdbId))).map(m => Object.assign(slimItem(keptMovies.asRadarrItem(m), 'radarr'), { id: null, kept: true, keptAt: m.keptAt }));
+  return extra.length ? items.concat(extra).sort((a, b) => String(a.sortTitle || '').localeCompare(String(b.sortTitle || ''))) : items;
 }
 function libCacheStatus () {
   const c = readLibCache(), cfg = readConfig().libraryCache;
@@ -8366,7 +8401,11 @@ const server = http.createServer(async (req, res) => {
             const hit = all.items.find(x => (imdb && String(x.imdbId || '').toLowerCase() === imdb.toLowerCase()) || (tmdb && String(x.tmdbId) === String(tmdb)));
             if (hit) id = hit.id;
           }
-          if (!id) return sendJSON(res, 200, { ok: true, hasFile: false, inLibrary: false });
+          if (!id) {
+            const k = keptMovies.find({ tmdbId: tmdb, imdbId: imdb });
+            if (k) return sendJSON(res, 200, Object.assign(movieFileInfoOf(keptMovies.asRadarrItem(k), k.movieFile), { inLibrary: true, kept: true }));
+            return sendJSON(res, 200, { ok: true, hasFile: false, inLibrary: false });
+          }
         }
         const info = await movieFileInfo(id);
         if (info.ok) info.inLibrary = true;
@@ -8423,7 +8462,7 @@ const server = http.createServer(async (req, res) => {
         }
         const r = await arrListAll(svc, ARR_META[svc].api + '/' + ARR_META[svc].list);
         if (!r.ok) return sendJSON(res, 200, { items: [], configured: true, error: 'Could not read ' + svc + ' (' + (r.shape || 'no data') + ')' });
-        const items = r.items.map(x => slimItem(x, svc)).sort((a, b) => String(a.sortTitle || '').localeCompare(String(b.sortTitle || '')));
+        const items = withKept(svc, r.items, r.items.map(x => slimItem(x, svc)).sort((a, b) => String(a.sortTitle || '').localeCompare(String(b.sortTitle || ''))));
         const cc = readLibCache(); cc[svc] = { items, ts: Date.now(), count: items.length }; writeLibCache();
         return sendJSON(res, 200, { items, cached: false, ts: Date.now(), ageMinutes: 0, configured: true });
       }

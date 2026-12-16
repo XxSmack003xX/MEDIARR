@@ -1225,7 +1225,7 @@ async function openDetail(it){
       : `<label class="form-label small mt-2">Monitor</label>
          <select id="dOpt" class="form-select form-select-sm"><option value="all" selected>All Episodes</option><option value="future">Future</option><option value="missing">Missing</option><option value="firstSeason">First Season</option><option value="none">None</option></select>`;
   }
-  const action = have ? `<button class="btn btn-success w-100 mt-3" disabled>✓ In your library</button>${libItem?`<button id="dManual" class="btn btn-gold w-100 mt-2">⚡ ${it.kind==='movie'?'Browse releases':'Episodes & releases'}</button>`:''}`
+  const action = have ? `<button class="btn btn-success w-100 mt-3" disabled>✓ In your library</button>${libItem&&libItem.kept?`<div class="small text-secondary mt-2">Kept by MEDIARR after a cleanup took it off Radarr’s list. The file is still there, so it plays from MEDIARR.</div><button id="dAdd" class="btn btn-outline-gold w-100 mt-2">↩ Add back to Radarr</button>`:''}${libItem&&!libItem.kept?`<button id="dManual" class="btn btn-gold w-100 mt-2">⚡ ${it.kind==='movie'?'Browse releases':'Episodes & releases'}</button>`:''}`
     : !cfg ? `<div class="alert alert-secondary small mt-3 mb-0">${svc[0].toUpperCase()+svc.slice(1)} isn't set up. Open Settings to configure it.</div>`
     : !canAddKind(it.kind) ? `<div class="alert alert-secondary small mt-3 mb-0">${addOffText(it.kind)}. Ask an admin if you need it.</div>`
     : `${opts}<button id="dAdd" class="btn ${it.kind==='movie'?'btn-gold':'btn-outline-gold'} w-100 mt-3">＋ Add to ${it.kind==='movie'?'Radarr':'Sonarr'}</button>`;
@@ -1856,12 +1856,12 @@ function renderLibrary(svc,label,items,cacheAge){
         : h==='partial'?'<span class="text-info">'+efc+'/'+ec+' eps · '+(ec-efc)+' missing</span>'
         : '<span class="text-warning">Missing</span>');
     const poster=posterOf(it.images);
-    return '<div class="d-flex align-items-center gap-2 py-1 libitem" style="border-bottom:1px solid var(--bs-border-color)" data-t="'+esc(String(it.title||'').toLowerCase())+'" data-h="'+h+'" data-mon="'+(it.monitored?'1':'0')+'">'
+    return '<div class="d-flex align-items-center gap-2 py-1 libitem" style="border-bottom:1px solid var(--bs-border-color)" data-t="'+esc(String(it.title||'').toLowerCase())+'" data-h="'+h+'" data-mon="'+(it.monitored||it.kept?'1':'0')+'">'
       +(poster?'<img src="'+esc(poster)+'" style="width:34px;height:51px;object-fit:cover;border-radius:4px;flex:none" loading="lazy" onerror="this.style.display=\'none\'">':'')
       +'<div class="flex-grow-1" style="min-width:0"><div class="small fw-bold text-truncate">'+esc(it.title||'')+(it.year?' ('+it.year+')':'')+'</div>'
-      +'<div class="small text-secondary">'+label2+(it.monitored?'':' · unmonitored')+'</div></div>'
-      +'<button class="btn btn-gold btn-sm" data-release="'+it.id+'" data-rtitle="'+esc(it.title||'')+'" style="flex:none" title="Manual releases">⚡</button>'
-      +'<button class="btn btn-outline-gold btn-sm" data-search="'+it.id+'" style="flex:none" title="Automatic search">🔍</button></div>'; };
+      +'<div class="small text-secondary">'+label2+(it.kept?' · kept by MEDIARR':it.monitored?'':' · unmonitored')+'</div></div>'
+      +(it.kept?'':'<button class="btn btn-gold btn-sm" data-release="'+it.id+'" data-rtitle="'+esc(it.title||'')+'" style="flex:none" title="Manual releases">⚡</button>'
+      +'<button class="btn btn-outline-gold btn-sm" data-search="'+it.id+'" style="flex:none" title="Automatic search">🔍</button>')+'</div>'; };
   $('panelBody').innerHTML=head+'<div id="libList">'+items.map(row).join('')+'</div>';
   $('libFilter').addEventListener('input',applyLibFilterM);
   const bar=$('libStatusM');

@@ -22,7 +22,8 @@ const I={
   save:sv('<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>',16),
   chev:sv('<path d="M9 6l6 6-6 6"/>',14),
   warn:sv('<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>',16),
-  check:sv('<path d="M5 12l5 5 9-10"/>',14)
+  check:sv('<path d="M5 12l5 5 9-10"/>',14),
+  film:sv('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',16)
 };
 const CSS=`
 .ac-back{--a:var(--gold,var(--bs-warning,#e8b04a));--p:var(--panel,var(--bs-tertiary-bg,#171b25));--p2:var(--panel2,var(--bs-secondary-bg,#1d2230));--bg:var(--bg2,var(--bs-body-bg,#12151d));--l:var(--line,var(--bs-border-color,#2a3142));--t:var(--txt,var(--bs-body-color,#e8eaf0));--m:var(--muted,var(--bs-secondary-color,#8f97a8));--g:#35c98a;--w:#f0a73a;--b:#f0625d;
@@ -58,7 +59,17 @@ const CSS=`
 .ac-sw{position:relative;width:42px;height:24px;flex:none}.ac-sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;z-index:1}.ac-sw i{position:absolute;inset:0;border-radius:99px;background:var(--l);transition:.2s}.ac-sw i:after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}.ac-sw input:checked+i{background:var(--a)}.ac-sw input:checked+i:after{transform:translateX(18px)}
 details.ac-det{border:1px solid var(--l);border-radius:16px;background:var(--p)}details.ac-det>summary{list-style:none;cursor:pointer;padding:14px 16px;font-weight:800;font-size:15px;display:flex;align-items:center;gap:8px;color:var(--t)}details.ac-det>summary::-webkit-details-marker{display:none}details.ac-det>summary>svg{transition:transform .2s;color:var(--m)}details.ac-det[open]>summary>svg{transform:rotate(90deg)}details.ac-det>summary small{color:var(--m);font-weight:600;margin-left:auto;font-size:12.5px}.ac-det .in{padding:0 16px 14px}
 .ac-hdot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--g)}.ac-hdot.bad{background:var(--b)}
-@media (max-width:760px){.ac-back{padding:0;align-items:flex-start}.ac{border-radius:0;border:0;min-height:100%;flex:none}.ac-head{padding:14px}.ac-body{padding:14px 12px 28px;gap:12px}.ac-card{padding:14px 12px}.ac-apps{grid-template-columns:1fr}.ac-opt{flex-wrap:wrap}.ac-opt .tx{flex:1 1 100%}.ac-opt .ac-in{flex:1 1 100%;width:auto!important}}
+.ac-body>*{min-width:0}.ac-s,.ac-note,.ac-li .s{overflow-wrap:anywhere}
+.ac-cl-types{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
+.ac-cb{display:inline-flex;align-items:center;gap:8px;cursor:pointer;color:var(--t);font-size:13.5px}.ac-cb input{width:17px;height:17px;accent-color:var(--a);margin:0;flex:none;cursor:pointer}
+.ac-cl-types .ac-cb{padding:7px 12px;border:1px solid var(--l);border-radius:10px;background:var(--p2);font-weight:700}
+.ac-cl-opts{display:grid;gap:8px;margin:12px 0}.ac-cl-opts .ac-cb small{display:block;color:var(--m);font-size:12px;font-weight:400}.ac-cl-opts .ac-cb{align-items:flex-start}.ac-cl-opts .ac-cb input{margin-top:2px}
+.ac-cl-sum{margin:12px 0 8px;font-size:13.5px;color:var(--t)}.ac-cl-sum .k{color:var(--m);font-size:12.5px;display:block;margin-top:3px}
+.ac-cl-list{max-height:360px;overflow-y:auto;border:1px solid var(--l);border-radius:12px;background:var(--p2);overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.ac-cl-row{display:flex;gap:10px;align-items:center;padding:8px 12px;border-top:1px solid var(--l);cursor:pointer}.ac-cl-row:first-child{border-top:0}.ac-cl-row .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t);font-size:13.5px}.ac-cl-row .q{font-size:11.5px;font-weight:700;color:var(--m);white-space:nowrap}.ac-cl-row .sz{font-size:12px;color:var(--m);white-space:nowrap;min-width:56px;text-align:right}
+.ac-cl-row input{width:16px;height:16px;accent-color:var(--a);margin:0;flex:none}
+.ac-cl-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}.ac-cl-bar .ac-s{margin-right:auto}
+@media (max-width:760px){.ac-li{flex-wrap:wrap}.ac-li .tx{flex:1 1 60%}.ac-li>span.s{white-space:normal!important}.ac-back{padding:0;align-items:flex-start}.ac{border-radius:0;border:0;min-height:100%;flex:none}.ac-head{padding:14px}.ac-body{padding:14px 12px 28px;gap:12px}.ac-card{padding:14px 12px}.ac-apps{grid-template-columns:1fr}.ac-opt{flex-wrap:wrap}.ac-opt .tx{flex:1 1 100%}.ac-opt .ac-in{flex:1 1 100%;width:auto!important}}
 `;
 const fmtB=n=>{n=Number(n)||0;const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return (i?n.toFixed(n<10?1:0):n)+' '+u[i];};
 const pct=x=>x==null?'–':(x>0&&x<0.01?'<1':Math.round(x*100))+'%';
@@ -87,6 +98,12 @@ function open(){
 async function load(V){
   clearTimeout(V.timer);if(!V.el.isConnected)return;
   try{V.data=await api('/api/admin/arrcare');V.err='';}catch(e){V.err=e.message;}
+  const nowJob=!!(V.data&&V.data.job);
+  if(V.hadJob&&!nowJob){   // a job just ended: the kept list and this page's copy of Radarr's movies may have changed
+    if(V.cl)V.cl.kept=null;
+    if(V.hadJob==='cleanup'&&typeof window.refreshLibrary==='function')setTimeout(()=>{try{window.refreshLibrary(true);}catch(_){}},1500);
+  }
+  V.hadJob=nowJob?(V.data.job.kind||true):false;
   paint(V);
   V.timer=setTimeout(()=>load(V),V.data&&V.data.job?1500:20000);
 }
@@ -110,6 +127,45 @@ function appCard(V,a){
   const ld=lastOf(V.data,'defrag',a.id);if(ld)h+='<div class="ac-s">'+(ld.ok?'Last defragmented ':'Last try failed ')+esc(ago(ld.at))+(ld.note?': '+esc(ld.note):'')+'</div>';
   return h+'</div>';
 }
+/* clean up finished movies (2.30): Radarr movies whose file is WEB / BluRay / Remux come off Radarr's list; files stay */
+function cleanCard(V,d){
+  const ra=d.apps.find(a=>a.id==='radarr'&&a.configured);
+  if(!ra||!ra.ok)return '';
+  const C=V.cl||(V.cl={types:Object.assign({},d.cleanup.types),backupFirst:d.cleanup.backupFirst,exclusion:d.cleanup.exclusion,pv:null,sel:new Set(),sure:false,loading:false,err:''});
+  const busy=!!d.job, P=C.pv, n=C.sel.size;
+  const T=[['web','WEB','WEB-DL, WEBRip'],['bluray','BluRay','Blu-ray encodes, BR-DISK'],['remux','Remux','Untouched Blu-ray video']];
+  let h='<div class="ac-card" id="acClean"><h4>'+I.film+'Clean up finished movies<small>Radarr</small></h4>'
+    +'<div class="ac-s">Takes movies off Radarr’s list once their file is a finished copy, so Radarr stops watching them. <b style="color:var(--t)">The files stay on disk</b>, so Plex keeps them. Movies with a CAM, TS or other early copy, and movies without a file yet, are kept so Radarr keeps looking for them.</div>'
+    +'<div class="ac-cl-types">'+T.map(([k,l,t])=>'<label class="ac-cb" title="'+esc(t)+'"><input type="checkbox" data-cltype="'+k+'"'+(C.types[k]?' checked':'')+'>'+l+'</label>').join('')+'</div>'
+    +'<div class="ac-cl-opts"><label class="ac-cb"><input type="checkbox" data-clopt="backupFirst"'+(C.backupFirst?' checked':'')+'><span>Back up Radarr before removing<small>A fresh Radarr backup, plus the list of removed movies, saved with your backups here. If the backup fails, nothing is removed.</small></span></label>'
+    +'<label class="ac-cb"><input type="checkbox" data-clopt="exclusion"'+(C.exclusion?' checked':'')+'><span>Don’t let import lists add them back<small>Radarr adds each one to its list exclusions.</small></span></label></div>'
+    +'<div class="ac-row"><button class="ac-btn'+(P?'':' pri')+'" data-cl="find"'+(busy||C.loading||!Object.values(C.types).some(Boolean)?' disabled':'')+'>'+(C.loading?'<span class="ac-spin"></span>Reading Radarr…':I.scan+(P?'Find again':'Find movies'))+'</button></div>';
+  if(C.err)h+='<div class="ac-note bad" style="margin-top:10px">'+I.warn+'<div>'+esc(C.err)+'</div></div>';
+  if(P){
+    const kl=P.keptLabels||{}, kept=Object.keys(P.kept||{}).sort((a,b)=>P.kept[b]-P.kept[a]);
+    const keptN=kept.reduce((t,k)=>t+P.kept[k],0);
+    h+='<div class="ac-cl-sum"><b>'+P.remove.length.toLocaleString()+'</b> of '+P.total.toLocaleString()+' movies have a '+T.filter(t=>P.types[t[0]]).map(t=>t[1]).join(' / ')+' file and can be removed.'
+      +(keptN?'<span class="k">Kept ('+keptN.toLocaleString()+'): '+kept.map(k=>P.kept[k].toLocaleString()+' '+esc(kl[k]||k)).join(' · ')+'</span>':'')+'</div>';
+    if(P.remove.length){
+      h+='<div class="ac-cl-list">'+P.remove.map(m=>'<label class="ac-cl-row"><input type="checkbox" data-clid="'+m.id+'"'+(C.sel.has(m.id)?' checked':'')+'><span class="tx" title="'+esc(m.path)+'">'+esc(m.title)+(m.year?' ('+m.year+')':'')+'</span><span class="q">'+esc(m.quality)+'</span><span class="sz">'+(m.size?fmtB(m.size):'')+'</span></label>').join('')+'</div>'
+        +'<div class="ac-cl-bar"><span class="ac-s">'+n.toLocaleString()+' selected · <a href="#" data-cl="all">all</a> · <a href="#" data-cl="none">none</a></span>'
+        +(C.sure?'<button class="ac-btn sm" data-cl="cancel">Cancel</button>':'')
+        +'<button class="ac-btn '+(C.sure?'warn':'pri')+'" data-cl="remove"'+(busy||!n?' disabled':'')+'>'+I.trash+(C.sure?'Sure? Remove '+n.toLocaleString()+' from Radarr':'Remove '+n.toLocaleString()+' movie'+(n===1?'':'s')+' from Radarr')+'</button></div>';
+      if(C.sure)h+='<div class="ac-note" style="margin-top:10px">'+I.warn+'<div>'+n.toLocaleString()+' movie'+(n===1?'':'s')+' will come off Radarr’s list. Their files stay on disk'+(C.exclusion?' and import lists won’t add them back':'')+'.'+(C.backupFirst?' Radarr is backed up first.':' <b>No backup is made first.</b>')+' To bring one back, add it in Radarr again and it finds the file.</div></div>';
+    }
+  }
+  const lc=lastOf(d,'cleanup');
+  if(lc)h+='<div class="ac-s" style="margin-top:10px">'+(lc.ok?'Last cleanup ':'Last cleanup had problems ')+esc(ago(lc.at))+': '+esc(lc.note||'')+'</div>'
+    +((lc.movies||[]).length?'<details class="ac-det" data-keep="clmov" style="margin-top:8px"'+(V.open.clmov?' open':'')+'><summary>'+I.chev+'Removed movies<small>'+lc.movies.length+'</small></summary><div class="in"><div class="ac-s" style="column-width:260px">'+lc.movies.map(t=>esc(t)).join('<br>')+'</div></div></details>':'');
+  if(d.kept){
+    const K=C.kept;
+    h+='<details class="ac-det" data-keep="kept" style="margin-top:8px"'+(V.open.kept?' open':'')+'><summary>'+I.chev+'Kept by MEDIARR<small>'+d.kept.toLocaleString()+'</small></summary><div class="in">'
+      +'<div class="ac-s" style="margin-bottom:8px">Movies taken off Radarr’s list. MEDIARR still shows them as added in search and on the Movies page, and plays them from their files. Adding one to Radarr again hands it back to Radarr. <b style="color:var(--t)">Forget</b> one if its file is gone.</div>'
+      +(!K?'<div class="ac-s"><span class="ac-spin"></span>Loading…</div>':'<div class="ac-cl-list">'+K.map(m=>{const sure=C.forget===m.tmdbId;return '<div class="ac-cl-row" style="cursor:default"><span class="tx" title="'+esc(m.path)+'">'+esc(m.title)+(m.year?' ('+m.year+')':'')+'</span><span class="q">'+esc(m.quality)+'</span><button class="ac-btn sm'+(sure?' warn':'')+'" data-forget="'+m.tmdbId+'">'+(sure?'Sure? Forget':'Forget')+'</button></div>';}).join('')+'</div>')
+      +'</div></details>';
+  }
+  return h+'</div>';
+}
 function paint(V){
   if(!V.el.isConnected)return;
   const d=V.data;
@@ -124,7 +180,7 @@ function paint(V){
   const names=apps.filter(a=>a.ok).map(a=>a.label);
   h+='<div class="ac-card"><h4>'+I.zip+'Backups<small>'+(S.schedule==='off'?'Only when you ask':S.schedule==='daily'?'Every night':'Every week')+'</small></h4>'
     +'<div class="ac-row" style="margin-bottom:6px"><button class="ac-btn pri" data-act="backup"'+(d.job||!names.length?' disabled':'')+'>'+I.save+'Back up '+esc(names.join(' & ')||'now')+'</button><span class="ac-s">Each app makes a fresh backup of its settings and library; MEDIARR packs them into one ZIP.</span></div>';
-  if(bk.length)h+='<div class="ac-list" style="margin-top:8px">'+bk.map(b=>{const s2=V.sure==='del:'+b.name;return '<div class="ac-li"><span class="ac-zip">'+I.zip+'</span><div class="tx"><b title="'+esc(b.name)+'">'+esc(when(b.created))+(b.beforeDefrag?' · before defragmenting':'')+'</b><span class="s">'+fmtB(b.bytes)+' · '+esc((b.apps||[]).join(', ')||'?')+'</span></div><a class="ac-btn sm" href="/api/admin/arrcare/backups/'+encodeURIComponent(b.name)+'" download>'+I.dl+'Download</a><button class="ac-btn sm '+(s2?'warn':'dan')+'" data-del="'+esc(b.name)+'" aria-label="Delete">'+I.trash+(s2?'Sure?':'')+'</button></div>';}).join('')+'</div>';
+  if(bk.length)h+='<div class="ac-list" style="margin-top:8px">'+bk.map(b=>{const s2=V.sure==='del:'+b.name;return '<div class="ac-li"><span class="ac-zip">'+I.zip+'</span><div class="tx"><b title="'+esc(b.name)+'">'+esc(when(b.created))+(b.beforeCleanup?' · before a movie cleanup':b.beforeDefrag?' · before defragmenting':'')+'</b><span class="s">'+fmtB(b.bytes)+' · '+esc((b.apps||[]).join(', ')||'?')+'</span></div><a class="ac-btn sm" href="/api/admin/arrcare/backups/'+encodeURIComponent(b.name)+'" download>'+I.dl+'Download</a><button class="ac-btn sm '+(s2?'warn':'dan')+'" data-del="'+esc(b.name)+'" aria-label="Delete">'+I.trash+(s2?'Sure?':'')+'</button></div>';}).join('')+'</div>';
   else h+='<div class="ac-s" style="margin-top:8px">No backups yet.</div>';
   const lb=lastOf(d,'backup');if(lb&&!lb.ok)h+='<div class="ac-note bad" style="margin-top:10px">'+I.warn+'<div><b>The last backup '+(bk.length&&lb.title.includes('partly')?'was only partly made':'failed')+'.</b> '+esc(lb.note)+'</div></div>';
   h+='<div style="margin-top:10px">'
@@ -137,12 +193,38 @@ function paint(V){
   h+='<div class="ac-card"><h4>'+I.bolt+'Databases</h4><div class="ac-note" style="margin-bottom:12px">'+I.warn+'<div>Defragmenting rewrites an app’s database in order and drops empty space, so lists, searches and its activity pages get quicker. Radarr and Sonarr already do this once a day as part of their Housekeeping task; use <b>Defragment</b> to do it now, for example after removing a lot of movies, shows or history.</div></div>'
     +'<div class="ac-apps">'+apps.map(a=>appCard(V,a)).join('')+'</div>'
     +'<label class="ac-opt" style="margin-top:10px"><span class="tx"><b>Back up before defragmenting</b><small>Just that app, kept apart from the regular backups (the newest 3).</small></span><span class="ac-sw"><input type="checkbox" data-set="backupBeforeDefrag"'+(S.backupBeforeDefrag?' checked':'')+'><i></i></span></label></div>';
+  h+=cleanCard(V,d);
   if((d.history||[]).length)h+='<details class="ac-det" data-keep="hist"'+(V.open.hist?' open':'')+'><summary>'+I.chev+'History<small>'+d.history.length+'</small></summary><div class="in"><div class="ac-list">'+d.history.map(x=>'<div class="ac-li"><span class="ac-hdot '+(x.ok?'':'bad')+'"></span><div class="tx"><b>'+esc(x.title)+'</b><span class="s">'+esc(x.note||'')+'</span></div><span class="s" style="white-space:nowrap">'+esc(ago(x.at))+(x.who==='schedule'?' · automatic':x.who?' · '+esc(x.who):'')+'</span></div>').join('')+'</div></div></details>';
+  const ls=V.body.querySelector('.ac-cl-list'),lsTop=ls?ls.scrollTop:0;
   V.body.innerHTML=h;
+  const ls2=V.body.querySelector('.ac-cl-list');if(ls2)ls2.scrollTop=lsTop;
   wire(V);
 }
 function wire(V){
   const B=V.body,d=V.data;
+  const C=V.cl;
+  if(C){
+    const saveCl=()=>api('/api/admin/arrcare/settings',{cleanup:{types:C.types,backupFirst:C.backupFirst,exclusion:C.exclusion}}).catch(()=>{});
+    B.querySelectorAll('[data-cltype]').forEach(x=>x.onchange=()=>{C.types[x.dataset.cltype]=x.checked;C.pv=null;C.sel.clear();C.sure=false;saveCl();paint(V);});
+    B.querySelectorAll('[data-clopt]').forEach(x=>x.onchange=()=>{C[x.dataset.clopt]=x.checked;C.sure=false;saveCl();paint(V);});
+    B.querySelectorAll('[data-clid]').forEach(x=>x.onchange=()=>{const id=Number(x.dataset.clid);if(x.checked)C.sel.add(id);else C.sel.delete(id);C.sure=false;paint(V);});
+    const cl=k=>B.querySelector('[data-cl='+k+']');
+    if(cl('find'))cl('find').onclick=async()=>{C.loading=true;C.err='';C.sure=false;paint(V);try{C.pv=await api('/api/admin/arrcare/cleanup/preview',{types:C.types});C.sel=new Set(C.pv.remove.map(m=>m.id));}catch(e){C.err=e.message;C.pv=null;}C.loading=false;paint(V);};
+    if(cl('all'))cl('all').onclick=e=>{e.preventDefault();C.sel=new Set(C.pv.remove.map(m=>m.id));C.sure=false;paint(V);};
+    if(cl('none'))cl('none').onclick=e=>{e.preventDefault();C.sel.clear();C.sure=false;paint(V);};
+    if(cl('cancel'))cl('cancel').onclick=()=>{C.sure=false;paint(V);};
+    const kd=B.querySelector('details[data-keep=kept]');
+    const loadKept=async()=>{try{C.kept=(await api('/api/admin/arrcare/kept')).movies;}catch(e){C.kept=[];C.err=e.message;}paint(V);};
+    if(kd){kd.addEventListener('toggle',()=>{V.open.kept=kd.open;if(kd.open&&!C.kept)loadKept();});if(kd.open&&!C.kept)loadKept();}
+    B.querySelectorAll('[data-forget]').forEach(b=>b.onclick=async()=>{const id=Number(b.dataset.forget);if(C.forget!==id){C.forget=id;paint(V);return;}b.disabled=true;try{await api('/api/admin/arrcare/kept/forget',{tmdbIds:[id]});}catch(e){C.err=e.message;}C.forget=0;C.kept=null;load(V);});
+    if(cl('remove'))cl('remove').onclick=async()=>{
+      if(!C.sure){C.sure=true;paint(V);return;}
+      cl('remove').disabled=true;
+      try{await api('/api/admin/arrcare/cleanup',{ids:[...C.sel],types:C.types,backupFirst:C.backupFirst,exclusion:C.exclusion});C.pv=null;C.sel.clear();C.sure=false;C.kept=null;V.open.clmov=true;}
+      catch(e){C.err=e.message;C.sure=false;}
+      load(V);
+    };
+  }
   const act=async(fn)=>{try{await fn();}catch(e){alert(e.message);}V.sure='';load(V);};
   B.querySelectorAll('[data-act=backup]').forEach(b=>b.onclick=()=>{b.disabled=true;act(()=>api('/api/admin/arrcare/backup',{}));});
   B.querySelectorAll('[data-defrag]').forEach(b=>b.onclick=()=>{const id=b.dataset.defrag;if(V.sure!=='defrag:'+id){V.sure='defrag:'+id;paint(V);return;}b.disabled=true;act(()=>api('/api/admin/arrcare/defrag',{app:id}));});

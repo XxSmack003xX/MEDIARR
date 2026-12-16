@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.30
+
+- **Clean up finished movies**: in Radarr & Sonarr maintenance, take movies off Radarr's list once they have a WEB, BluRay or Remux file (files stay on disk). CAM copies and movies without a file are kept. Preview the list first, and back up Radarr before removing (a checkbox, on by default). MEDIARR keeps the removed movies: search still shows them as in the library, the Movies page lists them, and they play as before. See [Clean up finished movies](#clean-up-finished-movies).
+
 ## MEDIARR 2.29
 
 - **Music scans are much faster** on a NAS or network share (about 8x in testing): MEDIARR reads 32 songs at a time on 32 background threads instead of being held to Node's 4. New songs appear in the player while a long scan is still running, and the banner shows what's left and about how long.
@@ -259,7 +263,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.29.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.30.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -278,7 +282,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.29.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.30.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -1974,7 +1978,26 @@ Backups are saved in `arr-backups/` in MEDIARR's data folder, and can be downloa
 
 **Optional: measuring.** If MEDIARR can read an app's data folder (the one with `radarr.db` and `config.xml`; in Docker, mount it into MEDIARR, read-only is enough), the page shows the database's size, empty space and how much is out of order, measured before and after defragmenting (e.g. *radarr.db: fragmentation 64% → 0%, size 412 MB → 380 MB*), and **Check for damage** runs SQLite's integrity check. **Find data folder…** opens a folder picker that marks the right folder; common locations are found by themselves.
 
-API (admins): `GET /api/admin/arrcare`; `POST /api/admin/arrcare/backup` (`{apps}` optional), `/defrag` (`{app, backupFirst}`), `/measure`, `/integrity`, `/settings`; `GET|DELETE /api/admin/arrcare/backups/<name>`.
+### Clean up finished movies
+
+**Clean up finished movies** (in this window, when Radarr is connected) takes movies off Radarr's list once their file is a finished copy, so Radarr stops watching them. **The files stay on disk**, so Plex keeps them. Which files count is up to you: **WEB** (WEB-DL, WEBRip), **BluRay** (Blu-ray encodes and BR-DISK) and **Remux**, all ticked to start. Everything else is kept so Radarr keeps looking for a better copy: CAM, TELESYNC, TELECINE and workprints, screeners, DVD, HDTV, unknown sources, and movies with no file yet. The kind of file comes from the quality Radarr recorded for it (its source and modifier).
+
+1. Press **Find movies**. MEDIARR reads Radarr's movies and lists the ones that can go (title, quality, size), with a count of what's kept and why.
+2. Untick any you want to keep, then **Remove N movies from Radarr**, and confirm.
+3. With **Back up Radarr before removing** ticked (the default), Radarr makes a fresh backup first; MEDIARR saves it with your backups here as `…_before-cleanup.zip`, together with `removed-movies.json` (title, year, TMDB id, quality and path of each removed movie). If the backup fails, nothing is removed.
+4. With **Don't let import lists add them back** ticked (the default), Radarr adds each one to its list exclusions.
+
+Just before removing, MEDIARR checks every picked movie again and leaves out any that no longer qualify (it lost its file, or it's now a CAM). The result, with the list of removed movies, is shown on the card and in the history, and sends a notification.
+
+**MEDIARR keeps them.** Each removed movie is remembered in `kept-movies.json` in the data folder (its ids, title, folder and the movie file Radarr had, including quality and media info), so it still counts as being in your library:
+
+- **Search** shows it as **In library**, not **Add to Radarr**, so nobody adds it again by mistake.
+- The **Movies** page lists it as Downloaded, marked **Kept by MEDIARR** (without Radarr's search buttons).
+- Its **details** page says it's kept by MEDIARR and has **Play**, **Direct link** and the file details, played from the file through your media folder and path mappings as before.
+- Admins get **Add back to Radarr** there: it goes back into its own folder, so Radarr finds the file. A movie that's in Radarr again (added back here, by hand in Radarr, or by a list) is no longer kept: Radarr has it.
+- The cleanup card lists them under **Kept by MEDIARR**, with **Forget** for one whose file is gone. `kept-movies.json` is included in MEDIARR's own backups.
+
+API (admins): `GET /api/admin/arrcare`; `POST /api/admin/arrcare/cleanup/preview` (`{types:{web,bluray,remux}}`), `POST /api/admin/arrcare/cleanup` (`{ids, types, backupFirst, exclusion}`), `GET /api/admin/arrcare/kept`, `POST /api/admin/arrcare/kept/forget` (`{tmdbIds}`); `POST /api/admin/arrcare/backup` (`{apps}` optional), `/defrag` (`{app, backupFirst}`), `/measure`, `/integrity`, `/settings`; `GET|DELETE /api/admin/arrcare/backups/<name>`.
 
 ## Download guard
 
@@ -2693,6 +2716,7 @@ MEDIARR/
 ├── media-index.js               # Keyframe index of MKV files, for exact converted streams
 ├── media-health.js              # Unplayable media: finds items Plex has no video details for, repairs them via Plex/Radarr/Sonarr
 ├── arr-maintenance.js           # Radarr/Sonarr/Lidarr: zipped backups (built-in ZIP writer), defragmenting via Housekeeping
+├── kept-movies.js               # movies a cleanup took off Radarr's list: still shown as added, listed and playable
 ├── download-guard.js            # Download guard: checks Radarr/Sonarr downloads in SABnzbd, removes bad ones
 ├── watch-history.js             # Watch history: plays from Plex, MEDIARR's player and direct links, with stream type, IP and device
 ├── link-convert.js              # Converted direct links: MP4/WebM/MKV conversions, cached, streamed while converting

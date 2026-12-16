@@ -1654,6 +1654,7 @@ async function fetchLibList(svc, fresh){
   }catch(e){ console.warn('[mediarr] '+svc+' list failed', e); return []; }
 }
 async function refreshLibrary(fresh){
+  window.__libRefAt = Date.now();
   await Promise.all([
     (async()=>{ library.radarr.clear(); library.radarrTmdb.clear();
       if(isConfigured('radarr')){ (await fetchLibList('radarr',fresh)).forEach(it=>{ if(it.imdbId) library.radarr.set(it.imdbId, it); if(it.tmdbId) library.radarrTmdb.set(String(it.tmdbId), it); }); } })(),
@@ -3012,7 +3013,7 @@ function libHaveState(it, svc){
 function libStatusMatch(it, svc){
   const st=libState.status||'all';
   if(st==='all') return true;
-  if(st==='unmonitored') return !it.monitored;
+  if(st==='unmonitored') return !it.monitored && !it.kept;
   const h=libHaveState(it,svc);
   if(st==='downloaded') return h==='full';
   if(st==='missing')    return h==='none';
@@ -3043,17 +3044,18 @@ function renderLibrary(){
     else { const st=it.statistics||{}, ec=st.episodeCount||0, efc=st.episodeFileCount||0; const h=libHaveState(it,svc);
       meta.push(`<span class="lib-dot ${h==='full'?'have':(h==='partial'?'part':'miss')}"></span>${efc}/${ec} eps${h==='partial'?' · '+(ec-efc)+' missing':''}`); }
     if(it.year) meta.push(String(it.year));
-    if(!it.monitored) meta.push('<span class="lib-dot unmon"></span>Unmonitored');
+    if(it.kept) meta.push('<span title="Taken off Radarr’s list by a cleanup; the file is still there">Kept by MEDIARR</span>');
+    else if(!it.monitored) meta.push('<span class="lib-dot unmon"></span>Unmonitored');
     return `<div class="lib-item">
       ${poster}
       <div class="lib-main">
         <div class="lib-title" ${svc==='lidarr'?`data-artist="${esc(String(it.id))}"`:`data-open="${esc(it.imdbId||(it.tmdbId?'tmdb:'+it.tmdbId:''))}"`}>${esc(it.title)}</div>
         <div class="lib-meta">${meta.join('<span style="opacity:.4">·</span>')}</div>
       </div>
-      ${svc==='radarr'?`<button class="lib-release" data-id="${esc(String(it.id))}" data-title="${esc(it.title||'Movie')}" title="Browse and manually grab a release">⚡</button>`:''}
-      <button class="lib-search" data-id="${esc(String(it.id))}" title="Search for ${svc==='radarr'?'this movie':svc==='lidarr'?'this artist’s monitored albums':'all episodes of this show'}">
+      ${svc==='radarr'&&!it.kept?`<button class="lib-release" data-id="${esc(String(it.id))}" data-title="${esc(it.title||'Movie')}" title="Browse and manually grab a release">⚡</button>`:''}
+      ${it.kept?'':`<button class="lib-search" data-id="${esc(String(it.id))}" title="Search for ${svc==='radarr'?'this movie':svc==='lidarr'?'this artist’s monitored albums':'all episodes of this show'}">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-      </button>
+      </button>`}
     </div>`;
   }).join('');
 }
@@ -4677,6 +4679,16 @@ function renderDetail(m, limited){
     actionHtml = isAdmin
       ? `<button class="btn btn-ghost" style="width:100%" onclick="openSettings(false)">Configure ${svc} first →</button>`
       : `<div class="inlib" style="color:var(--muted);border-color:var(--line);background:var(--panel)">${isMovie?'Radarr':'Sonarr'} isn't set up yet — ask an admin to configure it.</div>`;
+  } else if(lib && lib.kept){
+    // taken off Radarr's list by "Clean up finished movies": MEDIARR keeps it and plays it from its file
+    actionHtml = `<div class="inlib"><span class="tick">✓</span> In your library, kept by MEDIARR.</div>
+      <div class="small" style="color:var(--muted);margin:6px 0 12px">A cleanup took it off Radarr’s list${lib.keptAt?' on '+esc(new Date(lib.keptAt).toLocaleDateString()):''}. The file is still there, so it plays from MEDIARR.${isAdmin?' To manage it in Radarr again, add it back: Radarr finds the file where it is.':''}</div>`
+      + (isAdmin ? `<div class="addmon">
+        <label>Minimum availability</label>
+        <select id="addMinAvail">${minAvailOptionsHtml('released')}</select>
+        <label class="toggle" style="margin-top:10px"><input type="checkbox" id="addSearchMovie"> Search for a better copy now</label>
+      </div>
+      <button class="btn ${btnClass}" id="addBtn">↩ Add back to Radarr</button>` : '');
   } else if(lib){
     // Already in the library
     if(isAdmin){
@@ -4739,13 +4751,13 @@ function renderDetail(m, limited){
     });
   }
   if(trailerKey) renderDesktopTrailer(trailerKey);
-  if(configured && !lib){
+  if(configured && (!lib || lib.kept)){
     const ab = document.getElementById('addBtn');
     if(ab) ab.onclick = ()=> isMovie ? addMovie(m) : addSeries(m);
     const none = document.getElementById('addBtnNone');
     if(none) none.onclick = ()=> addSeriesUnmonitored(m);
   }
-  if(configured && lib && isAdmin){
+  if(configured && lib && !lib.kept && isAdmin){
     buildEditPanel(svc, lib, m);
     if(!isMovie) renderSonarrEpisodes(lib.id);
   }
@@ -7239,6 +7251,8 @@ async function onAuthed(){
       try{ pollStreams(); }catch(e){}
       try{ if(autoPoll) pollAuto(); }catch(e){}
       try{ if(missPoll) pollMiss(); }catch(e){}
+      // back after a while: Radarr's list may have changed (a cleanup, adds from another device)
+      try{ if(Date.now()-(window.__libRefAt||0) > 10*60000) refreshLibrary(); }catch(e){}
       try{ if(currentUser&&currentUser.role==='admin') checkUpdateNoticeD(false); }catch(e){}
       try{ if(currentUser&&currentUser.role==='admin') checkRegistrationNoticeD(true); }catch(e){}
     });

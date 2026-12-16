@@ -79,6 +79,8 @@ function serviceCard(d){
   var a=d.arr||{}, name=mediaKind(d)==='movie'?'Radarr':'Sonarr';
   if(!a.configured)return '<div class="umd-card"><div class="umd-k">'+name+'</div><div class="umd-v"><span class="umd-dot"></span>Not configured</div><div class="umd-sub">Configure '+name+' in Settings.</div></div>';
   if(!a.inLibrary)return '<div class="umd-card"><div class="umd-k">'+name+'</div><div class="umd-v"><span class="umd-dot warn"></span>Not in library</div><div class="umd-sub">Ready to add from the controls below.</div></div>';
+  // taken off Radarr's list by "Clean up finished movies": MEDIARR keeps it, the file is still on disk
+  if(a.kept)return '<div class="umd-card"><div class="umd-k">'+name+'</div><div class="umd-v"><span class="umd-dot good"></span>In library</div><div class="umd-sub">Kept by MEDIARR'+(a.keptAt?' since '+esc(new Date(a.keptAt).toLocaleDateString())+',':'')+' after a cleanup took it off Radarr’s list. The file is still there.</div></div>';
   var bits=[a.monitored?'Monitored':'Unmonitored',a.status,a.minimumAvailability,a.seriesType].filter(Boolean);
   return '<div class="umd-card"><div class="umd-k">'+name+'</div><div class="umd-v"><span class="umd-dot good"></span>In library</div><div class="umd-sub">'+esc(bits.join(' · '))+'</div></div>';
 }
@@ -177,7 +179,7 @@ function actionHtml(d,o,fav){
   if(kind!=='movie')h+='<button class="umd-btn'+(fav&&fav.favorited?' favorite-on':'')+'" data-umd-favorite data-favorited="'+(fav&&fav.favorited?'1':'0')+'">'+(fav&&fav.favorited?'♥ Remove from Favorites':'♡ Add to Favorites')+'</button>';
   if(d.plex&&d.plex.available&&d.plex.webUrl)h+='<a class="umd-btn good" target="_blank" rel="noopener" href="'+esc(d.plex.webUrl)+'">▶ Open in Plex</a>';
   if(o.admin)h+='<button class="umd-btn" data-umd-diag-toggle>🩺 Playback diagnostics</button>';
-  if(a.inLibrary&&o.admin){
+  if(a.inLibrary&&a.id&&o.admin){
     h+='<button class="umd-btn primary" data-umd-release>⚡ Browse releases</button>';
     h+='<button class="umd-btn" data-umd-search>🔍 Search now</button>';
   }
