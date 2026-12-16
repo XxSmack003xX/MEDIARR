@@ -5715,10 +5715,10 @@ async function liveLibraryIds (svc, force) {
   ids.count = r.items.length;
   if (svc === 'radarr') {
     keptMovies.sync(r.items);
-    for (const m of keptMovies.list()) {   // kept by MEDIARR after a cleanup: still in the library
-      ids.tmdb.push(String(m.tmdbId)); if (m.imdbId) { ids.imdb.push(m.imdbId); if (m.movieFile) ids.file.push(m.imdbId); }
-      if (m.imdbId) rememberExt('movie', m.tmdbId, m.imdbId, null);
-    }
+    const k = keptIds();   // kept by MEDIARR after a cleanup: still in the library
+    for (const v of k.tmdb) ids.tmdb.push(v);
+    for (const v of k.imdb) ids.imdb.push(v);
+    for (const v of k.file) ids.file.push(v);
   }
   liveIdx[svc] = { ts: Date.now(), ids };
   return Object.assign({}, ids, { ts: Date.now(), ageSeconds: 0, live: true });
@@ -7219,13 +7219,35 @@ function scheduleLibScan () {
   libScanTimer = setTimeout(async () => { await scanAllLibraries('scheduled'); scheduleLibScan(); }, mins * 60000);
   if (libScanTimer.unref) libScanTimer.unref();
 }
+// The kept movies' ids and library entries, built once per change (40,000+ of them can't be rebuilt per request)
+let _keptIds = null, _keptSlim = null;
+function keptIds () {
+  const v = keptMovies.version();
+  if (_keptIds && _keptIds.v === v) return _keptIds;
+  const o = { v, tmdb: [], imdb: [], file: [] };
+  for (const m of keptMovies.list()) {
+    o.tmdb.push(String(m.tmdbId));
+    if (m.imdbId) { o.imdb.push(m.imdbId); if (m.movieFile) o.file.push(m.imdbId); rememberExt('movie', m.tmdbId, m.imdbId, null); }
+  }
+  return (_keptIds = o);
+}
+function keptSlim () {
+  const v = keptMovies.version();
+  if (_keptSlim && _keptSlim.v === v) return _keptSlim.items;
+  const items = keptMovies.list().map(m => Object.assign(slimItem(keptMovies.asRadarrItem(m), 'radarr'), { id: null, kept: true, keptAt: m.keptAt }));
+  _keptSlim = { v, items };
+  return items;
+}
 // Radarr's movies plus the ones MEDIARR kept after a cleanup (marked kept, no Radarr id)
 function withKept (svc, raw, items) {
   if (svc !== 'radarr') return items;
   keptMovies.sync(raw);
+  const kept = keptSlim();
+  if (!kept.length) return items;
   const have = new Set(items.map(x => String(x.tmdbId || '')));
-  const extra = keptMovies.list().filter(m => !have.has(String(m.tmdbId))).map(m => Object.assign(slimItem(keptMovies.asRadarrItem(m), 'radarr'), { id: null, kept: true, keptAt: m.keptAt }));
-  return extra.length ? items.concat(extra).sort((a, b) => String(a.sortTitle || '').localeCompare(String(b.sortTitle || ''))) : items;
+  const extra = have.size ? kept.filter(m => !have.has(String(m.tmdbId))) : kept;
+  const key = x => String(x.sortTitle || '').toLowerCase();
+  return items.concat(extra).sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; });
 }
 function libCacheStatus () {
   const c = readLibCache(), cfg = readConfig().libraryCache;
@@ -9122,6 +9144,7 @@ const server = http.createServer(async (req, res) => {
 // Docker/systemd stops MEDIARR.
 function flushPendingWrites () {
   try { if (_extDirty) { _extDirty = false; writeExtMap(); } } catch (e) {}
+  try { keptMovies.flush(); } catch (e) {}
   try { store.close(); } catch (e) {}
 }
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { flushPendingWrites(); process.exit(0); });
