@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.30.1
+
+### Fixes
+
+- **MEDIARR slowed down or hung after a large “Clean up finished movies”.** With tens of thousands of kept movies, checking whether movies are already added compared every movie still in Radarr with every kept movie, freezing the whole server for seconds at a time, at least once a minute (40,000 kept and 3,000 in Radarr: about 5 s). Kept movies are now looked up through indexes, and their ids and Movies-page entries are built once per change: 0.02 s.
+- **The cleanup itself was slow** for big libraries: the kept-movies file was rewritten after every 50 movies. It's now written at most every 2 seconds (and when MEDIARR stops); remembering 40,000 movies went from about a minute to under a second.
+- **The kept-movies file is smaller**: the overview and genres (not used) are no longer stored, and are removed from existing files (68 MB → 53 MB for 40,000 movies).
+
 ## 2.30.0
 
 ### Radarr & Sonarr maintenance
