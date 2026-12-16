@@ -98,6 +98,12 @@ function open(){
 async function load(V){
   clearTimeout(V.timer);if(!V.el.isConnected)return;
   try{V.data=await api('/api/admin/arrcare');V.err='';}catch(e){V.err=e.message;}
+  const nowJob=!!(V.data&&V.data.job);
+  if(V.hadJob&&!nowJob){   // a job just ended: the kept list and this page's copy of Radarr's movies may have changed
+    if(V.cl)V.cl.kept=null;
+    if(V.hadJob==='cleanup'&&typeof window.refreshLibrary==='function')setTimeout(()=>{try{window.refreshLibrary(true);}catch(_){}},1500);
+  }
+  V.hadJob=nowJob?(V.data.job.kind||true):false;
   paint(V);
   V.timer=setTimeout(()=>load(V),V.data&&V.data.job?1500:20000);
 }
@@ -151,6 +157,13 @@ function cleanCard(V,d){
   const lc=lastOf(d,'cleanup');
   if(lc)h+='<div class="ac-s" style="margin-top:10px">'+(lc.ok?'Last cleanup ':'Last cleanup had problems ')+esc(ago(lc.at))+': '+esc(lc.note||'')+'</div>'
     +((lc.movies||[]).length?'<details class="ac-det" data-keep="clmov" style="margin-top:8px"'+(V.open.clmov?' open':'')+'><summary>'+I.chev+'Removed movies<small>'+lc.movies.length+'</small></summary><div class="in"><div class="ac-s" style="column-width:260px">'+lc.movies.map(t=>esc(t)).join('<br>')+'</div></div></details>':'');
+  if(d.kept){
+    const K=C.kept;
+    h+='<details class="ac-det" data-keep="kept" style="margin-top:8px"'+(V.open.kept?' open':'')+'><summary>'+I.chev+'Kept by MEDIARR<small>'+d.kept.toLocaleString()+'</small></summary><div class="in">'
+      +'<div class="ac-s" style="margin-bottom:8px">Movies taken off Radarr’s list. MEDIARR still shows them as added in search and on the Movies page, and plays them from their files. Adding one to Radarr again hands it back to Radarr. <b style="color:var(--t)">Forget</b> one if its file is gone.</div>'
+      +(!K?'<div class="ac-s"><span class="ac-spin"></span>Loading…</div>':'<div class="ac-cl-list">'+K.map(m=>{const sure=C.forget===m.tmdbId;return '<div class="ac-cl-row" style="cursor:default"><span class="tx" title="'+esc(m.path)+'">'+esc(m.title)+(m.year?' ('+m.year+')':'')+'</span><span class="q">'+esc(m.quality)+'</span><button class="ac-btn sm'+(sure?' warn':'')+'" data-forget="'+m.tmdbId+'">'+(sure?'Sure? Forget':'Forget')+'</button></div>';}).join('')+'</div>')
+      +'</div></details>';
+  }
   return h+'</div>';
 }
 function paint(V){
@@ -200,10 +213,14 @@ function wire(V){
     if(cl('all'))cl('all').onclick=e=>{e.preventDefault();C.sel=new Set(C.pv.remove.map(m=>m.id));C.sure=false;paint(V);};
     if(cl('none'))cl('none').onclick=e=>{e.preventDefault();C.sel.clear();C.sure=false;paint(V);};
     if(cl('cancel'))cl('cancel').onclick=()=>{C.sure=false;paint(V);};
+    const kd=B.querySelector('details[data-keep=kept]');
+    const loadKept=async()=>{try{C.kept=(await api('/api/admin/arrcare/kept')).movies;}catch(e){C.kept=[];C.err=e.message;}paint(V);};
+    if(kd){kd.addEventListener('toggle',()=>{V.open.kept=kd.open;if(kd.open&&!C.kept)loadKept();});if(kd.open&&!C.kept)loadKept();}
+    B.querySelectorAll('[data-forget]').forEach(b=>b.onclick=async()=>{const id=Number(b.dataset.forget);if(C.forget!==id){C.forget=id;paint(V);return;}b.disabled=true;try{await api('/api/admin/arrcare/kept/forget',{tmdbIds:[id]});}catch(e){C.err=e.message;}C.forget=0;C.kept=null;load(V);});
     if(cl('remove'))cl('remove').onclick=async()=>{
       if(!C.sure){C.sure=true;paint(V);return;}
       cl('remove').disabled=true;
-      try{await api('/api/admin/arrcare/cleanup',{ids:[...C.sel],types:C.types,backupFirst:C.backupFirst,exclusion:C.exclusion});C.pv=null;C.sel.clear();C.sure=false;V.open.clmov=true;}
+      try{await api('/api/admin/arrcare/cleanup',{ids:[...C.sel],types:C.types,backupFirst:C.backupFirst,exclusion:C.exclusion});C.pv=null;C.sel.clear();C.sure=false;C.kept=null;V.open.clmov=true;}
       catch(e){C.err=e.message;C.sure=false;}
       load(V);
     };

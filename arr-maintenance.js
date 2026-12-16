@@ -321,7 +321,8 @@ function createArrCare (d) {
     startJob('cleanup', 'Removing finished movies from Radarr', async () => {
       job.phase = 'Checking the movies again';
       // only what still qualifies right now: a movie that lost its file or got a CAM since the preview is kept
-      const { remove } = sortMovies(await radarrMovies(), types);
+      const all = await radarrMovies(), rawById = new Map(all.map(m => [m.id, m]));
+      const { remove } = sortMovies(all, types);
       const go = remove.filter(m => want.has(m.id));
       if (!go.length) throw new Error('None of those movies have a ' + Object.keys(types).filter(k => types[k]).map(k => KIND_LABEL[k]).join(', ') + ' file any more, so nothing was removed');
       let packed = '';
@@ -335,18 +336,24 @@ function createArrCare (d) {
       }
       const qs = 'deleteFiles=false&addImportExclusion=' + (opts.exclusion ? 'true' : 'false');
       let done = 0; const failed = [];
+      // MEDIARR remembers each movie just before Radarr lets go of it, so it still shows as added and can be played;
+      // if Radarr doesn't remove one, it's forgotten again
+      const keep = list => { if (d.kept) d.kept.add(list.map(m => rawById.get(m.id)).filter(Boolean), who); };
+      const unkeep = list => { if (d.kept) d.kept.remove(list.map(m => m.tmdbId).filter(Boolean)); };
       for (let i = 0; i < go.length; i += 50) {
         const part = go.slice(i, i + 50);
         job.phase = 'Removing ' + Math.min(go.length, i + part.length) + ' of ' + go.length; job.progress = i / go.length;
+        keep(part);
         try { await api('radarr', 'DELETE', '/movie/editor', { movieIds: part.map(m => m.id), deleteFiles: false, addImportExclusion: !!opts.exclusion }, { timeout: 300000 }); done += part.length; }
         catch (e) {
-          if (e.status && e.status !== 404 && e.status !== 405) { failed.push(...part.map(m => m.title + ': ' + e.message)); continue; }
-          for (const m of part) { try { await api('radarr', 'DELETE', '/movie/' + m.id + '?' + qs, null, { timeout: 60000 }); done++; } catch (e2) { failed.push(m.title + ': ' + e2.message); } }
+          if (e.status && e.status !== 404 && e.status !== 405) { unkeep(part); failed.push(...part.map(m => m.title + ': ' + e.message)); continue; }
+          for (const m of part) { try { await api('radarr', 'DELETE', '/movie/' + m.id + '?' + qs, null, { timeout: 60000 }); done++; } catch (e2) { unkeep([m]); failed.push(m.title + ': ' + e2.message); } }
         }
       }
+      if (d.libraryChanged) { try { d.libraryChanged(); } catch (_) {} }
       job.progress = 1;
       const kinds = {}; go.forEach(m => { kinds[m.label] = (kinds[m.label] || 0) + 1; });
-      const note = 'Removed ' + done + ' of ' + go.length + ' movie' + (go.length === 1 ? '' : 's') + ' from Radarr (' + Object.keys(kinds).map(k => kinds[k] + ' ' + k).join(', ') + '). Files kept on disk' + (opts.exclusion ? '; import lists won’t add them back' : '') + '.' + (packed ? ' Backup first: ' + packed + '.' : '') + (failed.length ? ' Failed: ' + failed.slice(0, 5).join('; ') + (failed.length > 5 ? ' and ' + (failed.length - 5) + ' more' : '') : '');
+      const note = 'Removed ' + done + ' of ' + go.length + ' movie' + (go.length === 1 ? '' : 's') + ' from Radarr (' + Object.keys(kinds).map(k => kinds[k] + ' ' + k).join(', ') + '). Files kept on disk, and MEDIARR still shows and plays them' + (opts.exclusion ? '; import lists won’t add them back' : '') + '.' + (packed ? ' Backup first: ' + packed + '.' : '') + (failed.length ? ' Failed: ' + failed.slice(0, 5).join('; ') + (failed.length > 5 ? ' and ' + (failed.length - 5) + ' more' : '') : '');
       addHistory({ action: 'cleanup', app: 'radarr', title: 'Removed ' + done + ' finished movie' + (done === 1 ? '' : 's') + ' from Radarr', ok: !failed.length && done > 0, note, who: who || '', movies: go.slice(0, 1000).map(m => m.title + (m.year ? ' (' + m.year + ')' : '') + ' · ' + m.quality) });
       d.notify('jobs', '🧽 Finished movies removed from Radarr', note, failed.length ? 'warn' : 'good');
       if (!done) throw new Error(failed.slice(0, 3).join('; ') || 'Nothing was removed');
@@ -411,7 +418,7 @@ function createArrCare (d) {
       o.integrity = st.integrity[id] && o.folder.found ? st.integrity[id] : null;
       return o;
     }));
-    return { apps, job: job ? Object.assign({}, job) : null, backups: backups(), settings: c, cleanup: cleanCfg(), history: st.history.slice(0, 40), dir: DIR };
+    return { apps, job: job ? Object.assign({}, job) : null, backups: backups(), settings: c, cleanup: cleanCfg(), kept: d.kept ? d.kept.count() : 0, history: st.history.slice(0, 40), dir: DIR };
   }
 
   /* ---------- API ---------- */
@@ -420,6 +427,7 @@ function createArrCare (d) {
     if (!me || me.role !== 'admin') return d.sendJSON(res, 403, { message: 'Admins only' });
     try {
       if (p === '/api/admin/arrcare' && rq.method === 'GET') return d.sendJSON(res, 200, await status());
+      if (p === '/api/admin/arrcare/kept' && rq.method === 'GET') return d.sendJSON(res, 200, { movies: d.kept ? d.kept.list().map(m => ({ tmdbId: m.tmdbId, title: m.title, year: m.year, quality: m.movieFile && m.movieFile.quality && m.movieFile.quality.quality ? m.movieFile.quality.quality.name : '', size: m.movieFile ? m.movieFile.size : 0, path: m.movieFile ? m.movieFile.path : m.path, keptAt: m.keptAt })) : [] });
       const bm = p.match(/^\/api\/admin\/arrcare\/backups\/([^/]+)$/);
       if (bm) {
         const n = safeName(decodeURIComponent(bm[1])); if (!n) return d.sendJSON(res, 400, { message: 'Not a backup' });
@@ -435,6 +443,13 @@ function createArrCare (d) {
       let b = {}; try { b = JSON.parse((await d.readBody(rq)) || '{}'); } catch (_) {}
       if (p === '/api/admin/arrcare/backup') { runBackup(Array.isArray(b.apps) ? b.apps : null, me.username); return d.sendJSON(res, 202, { ok: true }); }
       if (p === '/api/admin/arrcare/defrag') { runDefrag(String(b.app || ''), me.username, b.backupFirst != null ? !!b.backupFirst : cfg().backupBeforeDefrag); return d.sendJSON(res, 202, { ok: true }); }
+      if (p === '/api/admin/arrcare/kept/forget') {
+        const ids = (Array.isArray(b.tmdbIds) ? b.tmdbIds : []).map(Number).filter(Boolean);
+        const n = d.kept ? d.kept.remove(ids) : 0;
+        if (n && d.libraryChanged) { try { d.libraryChanged(); } catch (_) {} }
+        addHistory({ action: 'kept', app: 'radarr', title: 'Forgot ' + n + ' kept movie' + (n === 1 ? '' : 's'), ok: true, note: 'MEDIARR no longer shows ' + (n === 1 ? 'it' : 'them') + ' as in the library.', who: me.username });
+        return d.sendJSON(res, 200, { ok: true, forgot: n });
+      }
       if (p === '/api/admin/arrcare/cleanup/preview') return d.sendJSON(res, 200, await cleanupPreview(b.types));
       if (p === '/api/admin/arrcare/cleanup') {
         const c = cleanCfg();
