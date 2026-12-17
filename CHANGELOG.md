@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.31.0
+
+### Radarr & Sonarr maintenance
+
+- **Compact while stopped.** When Radarr, Sonarr or Lidarr is stopped (or won't start), its card no longer shows only an error: if MEDIARR can see the app's data folder, it offers **Compact while stopped**, **Measure** and **Check for damage**. Compacting works on the database file directly: MEDIARR locks it (and stops with nothing changed if anything still has it open), saves a backup (`…_before-compact.zip`, streamed, any size), checks it for damage (and stops if it's damaged), then compacts it (VACUUM), updates its statistics (ANALYZE), restores WAL mode and measures it again. It runs in the background and needs write access to the data folder.
+- Backups made in the same second no longer get the same name (one could overwrite another).
+
 ## 2.30.1
 
 ### Fixes

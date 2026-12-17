@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const zlib = require('zlib');
+const { Worker } = require('worker_threads');
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
@@ -104,6 +105,104 @@ async function writeZip (file, entries) {
     await fd.write(end);
   } finally { await fd.close(); }
 }
+
+/* ---------- compacting a database while its app is stopped (2.31) ----------
+   Runs in a worker thread (a big database takes minutes). Unlike the read-only Plex worker, this one writes:
+   it locks the file so nothing else can open it, backs it up (streamed into a ZIP), checks it, and only then
+   VACUUMs and ANALYZEs it. Anything still holding the database open makes it stop before changing anything. */
+const OFFLINE_WORKER = `
+const { parentPort, workerData: w } = require('worker_threads');
+const fs = require('fs'), zlib = require('zlib');
+const say = m => parentPort.postMessage(m);
+function dos (d) { return { time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() }; }
+// a ZIP written while reading the file, so a database of any size never has to fit in memory
+async function zipFiles (out, files, onProgress) {
+  const fd = fs.openSync(out, 'w'); let off = 0; const central = [];
+  const put = b => { fs.writeSync(fd, b); off += b.length; };
+  try {
+    for (const f of files) {
+      const size = fs.statSync(f.path).size;
+      if (size >= 0xFFFFFFFF) throw new Error(f.name + ' is too big for a ZIP (over 4 GB)');
+      const name = Buffer.from(f.name, 'utf8'), { time, date } = dos(new Date(fs.statSync(f.path).mtimeMs)), start = off;
+      const h = Buffer.alloc(30);
+      h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0808, 6); h.writeUInt16LE(8, 8); h.writeUInt16LE(time, 10); h.writeUInt16LE(date, 12);
+      h.writeUInt16LE(name.length, 26); put(h); put(name);
+      let crc = 0, csize = 0, read = 0;
+      await new Promise((res, rej) => {
+        const def = zlib.createDeflateRaw({ level: 6 });
+        def.on('data', b => { put(b); csize += b.length; });
+        def.on('end', res); def.on('error', rej);
+        const rs = fs.createReadStream(f.path, { highWaterMark: 1 << 20 });
+        rs.on('data', b => { crc = zlib.crc32(b, crc); read += b.length; if (onProgress) onProgress(read / Math.max(1, size)); });
+        rs.on('error', rej);
+        rs.pipe(def);
+      });
+      const dd = Buffer.alloc(16); dd.writeUInt32LE(0x08074b50, 0); dd.writeUInt32LE(crc >>> 0, 4); dd.writeUInt32LE(csize, 8); dd.writeUInt32LE(read, 12); put(dd);
+      central.push({ name, crc: crc >>> 0, csize, size: read, time, date, start });
+    }
+    const cd = off;
+    for (const c of central) {
+      const h = Buffer.alloc(46);
+      h.writeUInt32LE(0x02014b50, 0); h.writeUInt16LE(0x0314, 4); h.writeUInt16LE(20, 6); h.writeUInt16LE(0x0808, 8); h.writeUInt16LE(8, 10);
+      h.writeUInt16LE(c.time, 12); h.writeUInt16LE(c.date, 14); h.writeUInt32LE(c.crc, 16); h.writeUInt32LE(c.csize, 20); h.writeUInt32LE(c.size, 24);
+      h.writeUInt16LE(c.name.length, 28); h.writeUInt32LE((0o100644 << 16) >>> 0, 38); h.writeUInt32LE(c.start, 42); put(h); put(c.name);
+    }
+    const e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(central.length, 8); e.writeUInt16LE(central.length, 10); e.writeUInt32LE(off - cd, 12); e.writeUInt32LE(cd, 16); put(e);
+  } finally { fs.closeSync(fd); }
+}
+const BUSY = /locked|busy/i;
+(async () => {
+  const { DatabaseSync } = require('node:sqlite');
+  let db;
+  try { db = new DatabaseSync(w.db); } catch (e) { throw new Error('Couldn’t open the database for writing: ' + e.message + '. MEDIARR needs write access to the data folder for this.'); }
+  let jm0 = 'delete', locked = false;
+  try {
+    db.exec('PRAGMA busy_timeout=0');
+    say({ phase: 'Making sure nothing else has the database open' });
+    jm0 = String(db.prepare('PRAGMA journal_mode').get().journal_mode || 'delete').toLowerCase();
+    db.exec('PRAGMA locking_mode=EXCLUSIVE');
+    // leaving WAL mode only works when no other connection has the database open: the surest sign the app is stopped
+    if (jm0 === 'wal') {
+      let r = '';
+      try { r = String(db.prepare('PRAGMA journal_mode=DELETE').get().journal_mode).toLowerCase(); } catch (e) { if (!BUSY.test(e.message)) throw e; }
+      if (r !== 'delete') throw Object.assign(new Error('INUSE'), { inuse: true });
+    }
+    try { db.exec('BEGIN EXCLUSIVE'); db.exec('COMMIT'); } catch (e) { if (BUSY.test(e.message)) throw Object.assign(new Error('INUSE'), { inuse: true }); throw e; }
+    locked = true;   // held until closed: nothing can open it now
+    const before = fs.statSync(w.db).size;
+    say({ phase: 'Backing up the database', progress: 0 });
+    await zipFiles(w.backup, [{ name: w.name, path: w.db }], p => say({ progress: p * 0.3 }));
+    say({ phase: 'Checking it for damage', progress: 0.3 });
+    const rows = db.prepare('PRAGMA integrity_check(20)').all().map(r => String(r.integrity_check));
+    const problems = rows.filter(r => r !== 'ok');
+    if (problems.length) {
+      if (jm0 === 'wal') { try { db.exec('PRAGMA journal_mode=WAL'); } catch (_) {} }
+      say({ done: true, result: { ok: false, damaged: true, problems: problems.slice(0, 8), count: problems.length, before, after: before, journal: jm0 } });
+      return;
+    }
+    say({ phase: 'Compacting (rewriting it in order)', progress: 0.45 });
+    const free = db.prepare('PRAGMA freelist_count').get().freelist_count, pages = db.prepare('PRAGMA page_count').get().page_count;
+    db.exec('VACUUM');
+    say({ phase: 'Updating its statistics', progress: 0.9 });
+    db.exec('ANALYZE');
+    if (jm0 === 'wal') db.exec('PRAGMA journal_mode=WAL');
+    db.close(); db = null;
+    say({ done: true, result: { ok: true, before, after: fs.statSync(w.db).size, freePages: free, pages, journal: jm0 } });
+  } finally { if (db) { try { db.close(); } catch (_) {} } }
+})().catch(e => say({ done: true, error: e.inuse ? 'INUSE' : e.message }));
+`;
+function runOffline (data, onMsg, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let wk;
+    try { wk = new Worker(OFFLINE_WORKER, { eval: true, workerData: data, stderr: true }); } catch (e) { return reject(e); }
+    wk.stderr.resume();
+    const t = setTimeout(() => { wk.terminate(); reject(new Error('Took too long')); }, timeoutMs || 4 * 3600000);
+    wk.on('message', m => { if (m.done) { clearTimeout(t); wk.terminate(); if (m.error) reject(new Error(m.error)); else resolve(m.result); } else if (onMsg) onMsg(m); });
+    wk.on('error', e => { clearTimeout(t); reject(e); });
+    wk.on('exit', c => { clearTimeout(t); reject(new Error('Stopped (' + c + ')')); });
+  });
+}
+function freeBytes (dir) { try { const s = fs.statfsSync(dir); return s.bavail * s.bsize; } catch (_) { return Infinity; } }
 
 function createArrCare (d) {
   const DIR = path.join(d.dataDir, 'arr-backups');
@@ -202,6 +301,11 @@ function createArrCare (d) {
   }
   const stamp = () => { const t = new Date(), p = n => String(n).padStart(2, '0'); return t.getFullYear() + '-' + p(t.getMonth() + 1) + '-' + p(t.getDate()) + '_' + p(t.getHours()) + p(t.getMinutes()) + p(t.getSeconds()); };
 
+  // never the name of a backup that's already there (two in the same second would overwrite it)
+  function backupName (tag) {
+    const base = 'mediarr-arr-backup_' + stamp();
+    for (let i = 1; ; i++) { const n = base + (i > 1 ? '-' + i : '') + tag + '.zip'; if (!fs.existsSync(path.join(DIR, n))) return n; }
+  }
   async function backupApp (id) {
     const L = APPS[id].label;
     job.phase = L + ': checking';
@@ -230,7 +334,7 @@ function createArrCare (d) {
       for (const id of ids) { try { got.push(await backupApp(id)); } catch (e) { failed.push(APPS[id].label + ': ' + e.message); } }
       if (!got.length) throw new Error(failed.join('; '));
       job.phase = 'Packing the ZIP';
-      const name = 'mediarr-arr-backup_' + stamp() + '.zip';
+      const name = backupName('');
       const manifest = { created: new Date().toISOString(), by: 'MEDIARR ' + (d.version || ''), apps: got.map(g => ({ app: g.label, version: g.version, database: g.dbType || 'sqlite', file: g.id + '/' + g.name, bytes: g.data.length, sha256: crypto.createHash('sha256').update(g.data).digest('hex'), madeAt: g.time })), failed };
       const readme = ['MEDIARR backup of ' + got.map(g => g.label + ' ' + g.version).join(', '), 'Made ' + new Date().toString(), '',
         'Each folder holds that app’s own backup, exactly as the app made it.', '', 'To restore one:',
@@ -256,7 +360,7 @@ function createArrCare (d) {
       const status = await api(id, 'GET', '/system/status');
       if (/postgres/i.test(status.databaseType || '')) throw new Error(L + ' uses PostgreSQL. Defragmenting here is for its usual SQLite database; PostgreSQL has its own maintenance (VACUUM in PostgreSQL).');
       let packed = '';
-      if (backupFirst) { job.phase = L + ': backing up first'; const g = await backupApp(id); const name = 'mediarr-arr-backup_' + stamp() + '_before-defrag.zip'; await writeZip(path.join(DIR, name), [{ name: id + '/' + g.name, data: g.data }]); packed = name; prune(); }
+      if (backupFirst) { job.phase = L + ': backing up first'; const g = await backupApp(id); const name = backupName('_before-defrag'); await writeZip(path.join(DIR, name), [{ name: id + '/' + g.name, data: g.data }]); packed = name; prune(); }
       let before = null, after = null;
       if (locate(id) && locate(id).db) { job.phase = L + ': measuring the database'; try { before = await measure(id, 'before defragmenting'); } catch (_) {} }
       job.phase = L + ': Housekeeping (cleans up, then compacts the database)'; job.progress = null;
@@ -329,7 +433,7 @@ function createArrCare (d) {
       if (opts.backupFirst) {
         job.phase = 'Backing up Radarr first';
         const g = await backupApp('radarr');      // a failed backup stops here: nothing is removed
-        const name = 'mediarr-arr-backup_' + stamp() + '_before-cleanup.zip';
+        const name = backupName('_before-cleanup');
         await writeZip(path.join(DIR, name), [{ name: 'radarr/' + g.name, data: g.data, date: new Date(g.time || Date.now()) },
           { name: 'removed-movies.json', data: Buffer.from(JSON.stringify(go.map(m => ({ title: m.title, year: m.year, tmdbId: m.tmdbId, quality: m.quality, path: m.path })), null, 2)) }]);
         packed = name; prune();
@@ -360,11 +464,56 @@ function createArrCare (d) {
     });
   }
 
+  /* ---------- compact while the app is stopped ---------- */
+  async function startOffline (id, who) {
+    const L = APPS[id].label, loc = locate(id);
+    if (!loc || !loc.db) { const e = new Error('MEDIARR can’t see ' + APPS[id].db + ' yet: pick ' + L + '’s data folder first'); e.status = 400; throw e; }
+    // the app must be stopped: if it answers, it has the database open
+    if (appCfg(id)) {
+      let up = false; try { await api(id, 'GET', '/system/status', null, { timeout: 6000 }); up = true; } catch (_) {}
+      if (up) { const e = new Error(L + ' is running. Stop it first (or use Defragment, which works while it runs).'); e.status = 409; throw e; }
+    }
+    const size = fs.statSync(loc.db).size;
+    const need = [[path.dirname(loc.db), size * 2.1, L + '’s data folder'], [os.tmpdir(), size * 1.1, 'the temporary folder'], [DIR, size, 'MEDIARR’s backup folder']];
+    for (const [dir, want, label] of need) {
+      const have = freeBytes(dir);
+      if (have < want) { const e = new Error('Not enough free space in ' + label + ': about ' + Math.ceil(want / 1e9 * 10) / 10 + ' GB is needed, ' + Math.floor(have / 1e9 * 10) / 10 + ' GB is free.'); e.status = 400; throw e; }
+    }
+    startJob('offline', 'Compacting ' + L + '’s database while it’s stopped', async () => {
+      const name = backupName('_before-compact');
+      let r;
+      try {
+        r = await runOffline({ db: loc.db, backup: path.join(DIR, name), name: id + '/' + path.basename(loc.db) }, m => { if (m.phase) job.phase = L + ': ' + m.phase.charAt(0).toLowerCase() + m.phase.slice(1); if (m.progress != null) job.progress = m.progress; });
+      } catch (e) {
+        try { if (!r && fs.existsSync(path.join(DIR, name))) fs.unlinkSync(path.join(DIR, name)); } catch (_) {}   // only ever this run's half-written file: the name was new
+        if (e.message === 'INUSE') throw new Error('Something still has ' + APPS[id].db + ' open, so nothing was changed. Make sure ' + L + ' is completely stopped (its container too), then try again.');
+        if (/readonly|read-only|permission|EACCES|EPERM|unable to open/i.test(e.message)) throw new Error('MEDIARR can read ' + APPS[id].db + ' but not change it (' + e.message + '). Give MEDIARR write access to ' + path.dirname(loc.db) + ', then try again. Nothing was changed.');
+        // so damaged SQLite can't even read it: same answer as a failed check
+        if (/malformed|corrupt|not a database|file is encrypted/i.test(e.message)) r = { ok: false, damaged: true, problems: [e.message], count: 1 };
+        else throw e;
+      }
+      prune();
+      st.integrity[id] = { ok: !r.damaged, problems: r.problems || [], count: r.count || 0, at: Date.now() };
+      if (r.damaged) {
+        save();
+        addHistory({ action: 'offline', app: id, title: L + '’s database is damaged: not compacted', ok: false, note: (r.count || r.problems.length) + ' problem' + ((r.count || 0) === 1 ? '' : 's') + ': ' + r.problems.slice(0, 2).join('; ') + '. Nothing was changed. Restore one of ' + L + '’s own backups (System → Backup), or the copy just saved: ' + name + '.', who: who || '' });
+        d.notify('jobs', '🧰 ' + L + '’s database is damaged', 'MEDIARR didn’t compact it. Restore a backup in ' + L + '.', 'error');
+        return;
+      }
+      let after = null; try { after = await measure(id, 'after compacting while stopped'); } catch (_) {}
+      const saved = Math.max(0, r.before - r.after);
+      const note = 'From ' + fmtSize(r.before) + ' to ' + fmtSize(r.after) + (saved ? ' (' + fmtSize(saved) + ' smaller)' : '') + '. No damage found. Backup first: ' + name + '. Start ' + L + ' again when you’re ready.';
+      addHistory({ action: 'offline', app: id, title: 'Compacted ' + L + '’s database while it was stopped', ok: true, note, who: who || '', before: r.before, after: r.after, backup: name });
+      d.notify('jobs', '🧰 ' + L + '’s database compacted', note, 'good');
+    });
+  }
+  function fmtSize (b) { return b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e3) + ' KB'; }
+
   /* ---------- the backup folder ---------- */
   function backups () {
     let list = [];
     try { list = fs.readdirSync(DIR).filter(n => /^mediarr-arr-backup_.*\.zip$/.test(n)); } catch (_) {}
-    return list.map(n => { let s = null; try { s = fs.statSync(path.join(DIR, n)); } catch (_) {} return s ? { name: n, bytes: s.size, created: s.mtimeMs, apps: appsIn(path.join(DIR, n)), beforeDefrag: /_before-(defrag|cleanup)\.zip$/.test(n), beforeCleanup: /_before-cleanup\.zip$/.test(n) } : null; })
+    return list.map(n => { let s = null; try { s = fs.statSync(path.join(DIR, n)); } catch (_) {} return s ? { name: n, bytes: s.size, created: s.mtimeMs, apps: appsIn(path.join(DIR, n)), beforeDefrag: /_before-(defrag|cleanup|compact)\.zip$/.test(n), beforeCleanup: /_before-cleanup\.zip$/.test(n), beforeCompact: /_before-compact\.zip$/.test(n) } : null; })
       .filter(Boolean).sort((a, b) => b.created - a.created);
   }
   const appsCache = new Map();
@@ -385,7 +534,7 @@ function createArrCare (d) {
     for (const b of regular.slice(keep)) { try { fs.rmSync(path.join(DIR, b.name), { force: true }); } catch (_) {} }
     for (const b of pre.slice(3)) { try { fs.rmSync(path.join(DIR, b.name), { force: true }); } catch (_) {} }
   }
-  const safeName = n => /^mediarr-arr-backup_[0-9_-]+(_before-(defrag|cleanup))?\.zip$/.test(String(n || '')) ? String(n) : null;
+  const safeName = n => /^mediarr-arr-backup_[0-9_-]+(_before-(defrag|cleanup|compact))?\.zip$/.test(String(n || '')) ? String(n) : null;
 
   /* ---------- schedule ---------- */
   async function tick () {
@@ -411,6 +560,7 @@ function createArrCare (d) {
         try { const b = await api(id, 'GET', '/system/backup', null, { timeout: 8000 }); const l = (Array.isArray(b) ? b : []).sort((x, y) => new Date(y.time) - new Date(x.time)); o.ownBackups = l.length; o.lastOwnBackup = l[0] ? new Date(l[0].time).getTime() : 0; } catch (_) {}
       } catch (e) { o.ok = false; o.error = e.message; }
       const loc = locate(id);
+      if (!o.ok) o.stopped = true;   // not answering: its database can be checked and compacted directly
       o.folder = loc && loc.db ? { found: true, db: loc.db, how: loc.how } : { found: false, error: loc && loc.error || '', set: c.folders[id] || '' };
       const m = st.measures[id];
       o.measure = m && o.folder.found && m.db === o.folder.db ? m : null;
@@ -454,6 +604,11 @@ function createArrCare (d) {
       if (p === '/api/admin/arrcare/cleanup') {
         const c = cleanCfg();
         runCleanup(b.ids, { types: b.types, backupFirst: b.backupFirst != null ? !!b.backupFirst : c.backupFirst, exclusion: b.exclusion != null ? !!b.exclusion : c.exclusion }, me.username);
+        return d.sendJSON(res, 202, { ok: true });
+      }
+      if (p === '/api/admin/arrcare/offline') {
+        const id = String(b.app || ''); if (!APPS[id]) return d.sendJSON(res, 400, { message: 'Which app?' });
+        await startOffline(id, me.username);
         return d.sendJSON(res, 202, { ok: true });
       }
       if (p === '/api/admin/arrcare/measure') {

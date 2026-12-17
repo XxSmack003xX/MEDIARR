@@ -108,8 +108,24 @@ async function load(V){
   V.timer=setTimeout(()=>load(V),V.data&&V.data.job?1500:20000);
 }
 function lastOf(d,act,app){const h=(d.history||[]).find(x=>x.action===act&&(!app||x.app===app));return h;}
+/* the app isn't answering (stopped, or won't start): its database can still be measured, checked and compacted directly */
+function stoppedCard(V,a){
+  const busy=!!V.data.job,m=a.measure,v=a.verdict,found=a.folder&&a.folder.found,s=V.sure==='offline:'+a.id;
+  let h='<div class="ac-app" data-app="'+a.id+'"><div class="top"><span class="ac-dot bad"></span><b>'+esc(a.label)+'</b><span>not answering</span></div>'
+    +'<div class="ac-note bad">'+I.warn+'<div>'+esc(a.error||'Not reachable')+'</div></div>';
+  if(!found)return h+'<div class="ac-s" style="margin-top:8px">If you stopped '+esc(a.label)+' on purpose, MEDIARR can check and compact '+esc(a.db)+' directly. Show it '+esc(a.label)+'’s data folder first.</div><div class="ac-row"><button class="ac-btn sm" data-folder="'+a.id+'">'+I.folder+'Find data folder…</button></div></div>';
+  if(m&&m.header)h+='<div class="ac-db"><div><b>'+fmtB(m.header.size)+'</b><span>'+esc(a.db)+'</span></div><div class="'+(v&&v.freePct>=0.2?'b':v&&v.freePct>=0.1?'w':'')+'"><b>'+pct(v&&v.freePct)+'</b><span>empty space</span></div><div class="'+(v&&v.level==='good'?'g':v&&v.level==='soon'?'w':v?'b':'')+'"><b>'+(m.deep?pct(m.deep.frag):'–')+'</b><span>out of order</span></div></div><div class="ac-s">Measured '+esc(ago(m.at))+'</div>';
+  if(a.integrity)h+='<div class="ac-s">'+(a.integrity.ok?'<span style="color:var(--g)">✓</span> No damage found':'<span style="color:var(--b)">✗ Damaged:</span> '+esc((a.integrity.problems||[]).slice(0,1).join('')))+' · '+esc(ago(a.integrity.at))+'</div>';
+  h+='<div class="ac-s" style="margin-top:8px">If you stopped '+esc(a.label)+' on purpose, MEDIARR can compact '+esc(a.db)+' directly: it backs it up, checks it for damage, then rewrites it in order and drops the empty space. Start '+esc(a.label)+' again afterwards.</div>'
+    +'<div class="ac-row"><button class="ac-btn sm '+(s?'warn':'pri')+'" data-offline="'+a.id+'"'+(busy?' disabled':'')+'>'+I.bolt+(s?'Sure? Compact now':'Compact while stopped')+'</button>'
+    +(s?'<button class="ac-btn sm" data-offcancel>Cancel</button>':'')
+    +'<button class="ac-btn sm" data-measure="'+a.id+'"'+(busy?' disabled':'')+'>'+I.scan+(m?'Measure again':'Measure')+'</button><button class="ac-btn sm" data-check="'+a.id+'"'+(busy?' disabled':'')+'>'+I.shield+'Check for damage</button><button class="ac-btn sm" data-folder="'+a.id+'">'+I.folder+'Data folder…</button></div>';
+  if(s)h+='<div class="ac-note">'+I.warn+'<div>Keep '+esc(a.label)+' stopped until this finishes. MEDIARR locks '+esc(a.db)+', saves a backup of it with your backups here, checks it, and only then compacts it. If anything still has it open, or it’s damaged, nothing is changed. A big database can take several minutes. MEDIARR needs write access to the data folder.</div></div>';
+  const lo=lastOf(V.data,'offline',a.id);if(lo)h+='<div class="ac-s">'+(lo.ok?'Last compacted ':'Last try: ')+esc(ago(lo.at))+(lo.note?': '+esc(lo.note):'')+'</div>';
+  return h+'</div>';
+}
 function appCard(V,a){
-  if(!a.ok)return '<div class="ac-app"><div class="top"><span class="ac-dot bad"></span><b>'+esc(a.label)+'</b></div><div class="ac-note bad">'+I.warn+'<div>'+esc(a.error||'Not reachable')+'</div></div></div>';
+  if(!a.ok)return stoppedCard(V,a);
   const pg=/postgres/i.test(a.dbType||''),busy=!!V.data.job,v=a.verdict,m=a.measure;
   let h='<div class="ac-app" data-app="'+a.id+'"><div class="top"><span class="ac-dot"></span><b>'+esc(a.label)+'</b><span>'+esc(a.version)+'</span></div>'
     +'<div class="ac-meta"><span class="ac-chip">'+(pg?'PostgreSQL':'SQLite')+(a.dbVersion?' '+esc(a.dbVersion):'')+'</span>'+(a.docker?'<span class="ac-chip">Docker</span>':'')+(a.ownBackups!=null?'<span class="ac-chip">'+a.ownBackups+' backup'+(a.ownBackups===1?'':'s')+' in '+esc(a.label)+(a.lastOwnBackup?', newest '+esc(ago(a.lastOwnBackup)):'')+'</span>':'')+'</div>';
@@ -180,7 +196,7 @@ function paint(V){
   const names=apps.filter(a=>a.ok).map(a=>a.label);
   h+='<div class="ac-card"><h4>'+I.zip+'Backups<small>'+(S.schedule==='off'?'Only when you ask':S.schedule==='daily'?'Every night':'Every week')+'</small></h4>'
     +'<div class="ac-row" style="margin-bottom:6px"><button class="ac-btn pri" data-act="backup"'+(d.job||!names.length?' disabled':'')+'>'+I.save+'Back up '+esc(names.join(' & ')||'now')+'</button><span class="ac-s">Each app makes a fresh backup of its settings and library; MEDIARR packs them into one ZIP.</span></div>';
-  if(bk.length)h+='<div class="ac-list" style="margin-top:8px">'+bk.map(b=>{const s2=V.sure==='del:'+b.name;return '<div class="ac-li"><span class="ac-zip">'+I.zip+'</span><div class="tx"><b title="'+esc(b.name)+'">'+esc(when(b.created))+(b.beforeCleanup?' · before a movie cleanup':b.beforeDefrag?' · before defragmenting':'')+'</b><span class="s">'+fmtB(b.bytes)+' · '+esc((b.apps||[]).join(', ')||'?')+'</span></div><a class="ac-btn sm" href="/api/admin/arrcare/backups/'+encodeURIComponent(b.name)+'" download>'+I.dl+'Download</a><button class="ac-btn sm '+(s2?'warn':'dan')+'" data-del="'+esc(b.name)+'" aria-label="Delete">'+I.trash+(s2?'Sure?':'')+'</button></div>';}).join('')+'</div>';
+  if(bk.length)h+='<div class="ac-list" style="margin-top:8px">'+bk.map(b=>{const s2=V.sure==='del:'+b.name;return '<div class="ac-li"><span class="ac-zip">'+I.zip+'</span><div class="tx"><b title="'+esc(b.name)+'">'+esc(when(b.created))+(b.beforeCompact?' · before compacting while stopped':b.beforeCleanup?' · before a movie cleanup':b.beforeDefrag?' · before defragmenting':'')+'</b><span class="s">'+fmtB(b.bytes)+' · '+esc((b.apps||[]).join(', ')||'?')+'</span></div><a class="ac-btn sm" href="/api/admin/arrcare/backups/'+encodeURIComponent(b.name)+'" download>'+I.dl+'Download</a><button class="ac-btn sm '+(s2?'warn':'dan')+'" data-del="'+esc(b.name)+'" aria-label="Delete">'+I.trash+(s2?'Sure?':'')+'</button></div>';}).join('')+'</div>';
   else h+='<div class="ac-s" style="margin-top:8px">No backups yet.</div>';
   const lb=lastOf(d,'backup');if(lb&&!lb.ok)h+='<div class="ac-note bad" style="margin-top:10px">'+I.warn+'<div><b>The last backup '+(bk.length&&lb.title.includes('partly')?'was only partly made':'failed')+'.</b> '+esc(lb.note)+'</div></div>';
   h+='<div style="margin-top:10px">'
@@ -228,6 +244,8 @@ function wire(V){
   const act=async(fn)=>{try{await fn();}catch(e){alert(e.message);}V.sure='';load(V);};
   B.querySelectorAll('[data-act=backup]').forEach(b=>b.onclick=()=>{b.disabled=true;act(()=>api('/api/admin/arrcare/backup',{}));});
   B.querySelectorAll('[data-defrag]').forEach(b=>b.onclick=()=>{const id=b.dataset.defrag;if(V.sure!=='defrag:'+id){V.sure='defrag:'+id;paint(V);return;}b.disabled=true;act(()=>api('/api/admin/arrcare/defrag',{app:id}));});
+  B.querySelectorAll('[data-offline]').forEach(b=>b.onclick=()=>{const id=b.dataset.offline;if(V.sure!=='offline:'+id){V.sure='offline:'+id;paint(V);return;}V.sure='';b.disabled=true;act(()=>api('/api/admin/arrcare/offline',{app:id}));});
+  B.querySelectorAll('[data-offcancel]').forEach(b=>b.onclick=()=>{V.sure='';paint(V);});
   B.querySelectorAll('[data-measure]').forEach(b=>b.onclick=()=>{b.disabled=true;act(()=>api('/api/admin/arrcare/measure',{app:b.dataset.measure}));});
   B.querySelectorAll('[data-check]').forEach(b=>b.onclick=()=>{b.disabled=true;act(()=>api('/api/admin/arrcare/integrity',{app:b.dataset.check}));});
   B.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const n=b.dataset.del;if(V.sure!=='del:'+n){V.sure='del:'+n;paint(V);return;}act(()=>api('/api/admin/arrcare/backups/'+encodeURIComponent(n),null,'DELETE'));});
