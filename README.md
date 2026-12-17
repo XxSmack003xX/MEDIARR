@@ -4,6 +4,7 @@
 
 ## MEDIARR 2.31
 
+- **2.31.1**: a damaged index in Radarr's database (“row … missing from index …”) no longer stops the cleanup or compact with Radarr stopped: MEDIARR rebuilds the index from the data first.
 - **Compact while stopped**: compact and check Radarr's, Sonarr's or Lidarr's database directly while the app is stopped, with a backup first. See [Compact while stopped](#compact-while-stopped).
 - **Clean up finished movies with Radarr stopped**: the cleanup works on `radarr.db` directly, with a backup first and an optional compact afterwards; much faster for big libraries. See [Clean up finished movies](#clean-up-finished-movies).
 
@@ -269,7 +270,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.31.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.31.1-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -288,7 +289,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.31.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.31.1 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -1990,7 +1991,7 @@ When Radarr, Sonarr or Lidarr is **stopped** (or won't start), its card in this 
 
 1. MEDIARR makes sure the app doesn't answer, then locks the database so nothing else can open it. If anything still has it open (the app's container still running, say), it stops with nothing changed.
 2. It saves a backup of the database as it is (`…_before-compact.zip`, with the other backups here; streamed, so any size works).
-3. It checks the database for damage (`integrity_check`). If it's damaged, nothing is changed: restore one of the app's own backups, or the copy just saved.
+3. It checks the database for damage (`integrity_check`). If only **indexes** are damaged (“row … missing from index …”, “wrong # of entries in index …”), it rebuilds them from the data (`REINDEX`) and checks again; the cleanup with Radarr stopped does the same. Any other damage stops it with nothing changed: restore one of the app's own backups, or the copy just saved.
 4. It compacts it (`VACUUM`: rewritten in order, empty space dropped), updates its statistics (`ANALYZE`), puts it back in WAL mode if it was, and measures it again.
 
 Start the app again afterwards. MEDIARR needs **write** access to the data folder for this (Measure and Check only read), and free space for about twice the database (plus the backup). It runs in the background, so MEDIARR stays usable while a big database is compacted. API: `POST /api/admin/arrcare/offline` (`{app}`).

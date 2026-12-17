@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.31.1
+
+### Fixes
+
+- **A damaged index stopped the cleanup and compact with Radarr stopped** (“row 183687 missing from index IX_Credits_CreditTmdbId”). When every problem the check finds is in an index (rows missing from it, wrong entry counts, duplicate entries in a unique one), MEDIARR now rebuilds those indexes from the data (`REINDEX`), after the backup and under the lock, checks the whole database again, and carries on only if it's clean. Damage beyond indexes still stops it with nothing changed.
+- **Check for damage** for Radarr, Sonarr and Lidarr now runs the full check (the quick one doesn't compare indexes with their data, so it missed this kind of damage), and says when only an index is damaged and how to repair it.
+
 ## 2.31.0
 
 ### Radarr & Sonarr maintenance

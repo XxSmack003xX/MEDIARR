@@ -110,13 +110,14 @@ function deep (p, h) {
     return { pageCount: pc, freePages: fc, leafPages: leaf, fragmented: gaps, frag: leaf > 1 ? gaps / (leaf - 1) : 0, slack: used ? unused / used : 0, objects: tables.length, biggest: tables.slice(0, 12) };
   } finally { try { db.close(); } catch (_) {} }
 }
-function integrity (p) {
+function integrity (p, full) {
   const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(p, { readOnly: true });
   try {
     db.exec('PRAGMA query_only=1');
     let rows;
-    try { rows = db.prepare('PRAGMA quick_check(20)').all().map(r => r.quick_check); }
+    // full: also compares every index with its table (quick_check skips that); used for Radarr/Sonarr/Lidarr
+    try { rows = full ? db.prepare('PRAGMA integrity_check(100)').all().map(r => r.integrity_check) : db.prepare('PRAGMA quick_check(20)').all().map(r => r.quick_check); }
     catch (e) {
       // Plex's search tables use its own tokenizer, which plain SQLite doesn't have: check every real table
       // (with its indexes) one by one instead. The search tables' data lives in those real tables too.
@@ -129,7 +130,9 @@ function integrity (p) {
     }
     const problems = [];
     for (const r of rows) for (const line of String(r).split(String.fromCharCode(10))) { const l = line.trim(); if (l && l !== 'ok' && !l.includes('*** in database')) problems.push(l); }
-    return { ok: !problems.length, problems: problems.slice(0, 8), count: problems.length };
+    // damage only in indexes (rebuilt from the data with REINDEX) is repairable
+    const indexOnly = problems.length > 0 && problems.every(l => /^(row [0-9]+ missing from index |wrong # of entries in index |non-unique entry in UNIQUE index )/.test(l));
+    return { ok: !problems.length, problems: problems.slice(0, 8), count: problems.length, indexOnly };
   }
   finally { try { db.close(); } catch (_) {} }
 }
@@ -151,7 +154,7 @@ try {
   if (w.job === 'measure') { const h = header(w.db); let d = null, deepError = '';
     if (w.deep) { try { d = deep(w.db, h); } catch (e) { deepError = e.message; } }
     say({ done: true, result: { header: h, deep: d, deepError } }); }
-  else if (w.job === 'integrity') say({ done: true, result: integrity(w.db) });
+  else if (w.job === 'integrity') say({ done: true, result: integrity(w.db, w.full) });
   else if (w.job === 'folders') { const out = {};
     for (const [k, rel] of w.folders) { const p = path.join(w.root, rel); if (!fs.existsSync(p)) continue; say({ phase: k }); out[k] = walk(p, w.budget); }
     say({ done: true, result: out }); }

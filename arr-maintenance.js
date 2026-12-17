@@ -209,7 +209,20 @@ function openLocked () {
     return { db, jm0 };   // the lock is held until it's closed
   } catch (e) { try { db.close(); } catch (_) {} throw e; }
 }
-function check (db) { return db.prepare('PRAGMA integrity_check(20)').all().map(r => String(r.integrity_check)).filter(r => r !== 'ok'); }
+function check (db) { return db.prepare('PRAGMA integrity_check(100)').all().map(r => String(r.integrity_check)).filter(r => r !== 'ok'); }
+/* Damage that's only in indexes (lookup tables SQLite rebuilds from the data) can be repaired with REINDEX.
+   Anything else stops the job. */
+const INDEX_ONLY = /^(row [0-9]+ missing from index ([^ ]+)|wrong # of entries in index ([^ ]+)|non-unique entry in UNIQUE index ([^ ]+))$/;   // no backslashes: this code sits in a template string
+function repairIndexes (db, problems) {
+  if (!problems.length || !problems.every(p => INDEX_ONLY.test(p))) return { problems, repaired: [] };
+  const names = [...new Set(problems.map(p => { const m = p.match(INDEX_ONLY); return m[2] || m[3] || m[4]; }))];
+  say({ phase: 'Repairing ' + (names.length === 1 ? 'a damaged index' : names.length + ' damaged indexes') + ' (' + names.join(', ') + ')' });
+  try { for (const n of names) db.exec('REINDEX ' + qi(n)); }
+  catch (e) { return { problems: problems.concat(['Couldn’t rebuild the index: ' + e.message]), repaired: [] }; }
+  say({ phase: 'Checking it again' });
+  const again = check(db);
+  return again.length ? { problems: again, repaired: [] } : { problems: [], repaired: names };
+}
 function finish (db, jm0, compact, p0) {
   if (compact) { say({ phase: 'Compacting (rewriting it in order)', progress: p0 }); db.exec('VACUUM'); say({ phase: 'Updating its statistics', progress: 0.92 }); db.exec('ANALYZE'); }
   if (jm0 === 'wal') db.exec('PRAGMA journal_mode=WAL');
@@ -253,7 +266,8 @@ const qid = q => { try { const o = JSON.parse(q || 'null'); if (!o) return null;
     say({ phase: 'Backing up the database', progress: 0 });
     await zipFiles(w.backup, [{ name: w.name, path: w.db }], p => say({ progress: p * 0.3 }));
     say({ phase: 'Checking it for damage', progress: 0.3 });
-    const problems = check(db);
+    const found = check(db);
+    const fixed = repairIndexes(db, found), problems = fixed.problems, repaired = fixed.repaired;
     if (problems.length) {
       if (jm0 === 'wal') { try { db.exec('PRAGMA journal_mode=WAL'); } catch (_) {} }
       say({ done: true, result: { ok: false, damaged: true, problems: problems.slice(0, 8), count: problems.length, before, after: before, journal: jm0 } });
@@ -266,7 +280,7 @@ const qid = q => { try { const o = JSON.parse(q || 'null'); if (!o) return null;
         if (!want.has(r.Id) || !r.fId || !allowed.has(qid(r.fQuality))) continue;   // only what still qualifies right now
         recs.push(r);
       }
-      if (!recs.length) { if (jm0 === 'wal') db.exec('PRAGMA journal_mode=WAL'); db.close(); open = false; say({ done: true, result: { ok: true, removed: [], before, after: before, none: true } }); return; }
+      if (!recs.length) { if (jm0 === 'wal') db.exec('PRAGMA journal_mode=WAL'); db.close(); open = false; say({ done: true, result: { ok: true, removed: [], before, after: before, none: true, repaired } }); return; }
       // MEDIARR remembers them before anything is deleted, then says go
       say({ records: recs });
       const go = await new Promise(res => parentPort.once('message', m => res(m)));
@@ -292,13 +306,13 @@ const qid = q => { try { const o = JSON.parse(q || 'null'); if (!o) return null;
         db.exec('COMMIT');
       } catch (e) { try { db.exec('ROLLBACK'); } catch (_) {} throw e; }
       finish(db, jm0, !!w.compact, 0.72); open = false;
-      say({ done: true, result: { ok: true, removed: ids, counts, before, after: fs.statSync(w.db).size, compacted: !!w.compact, journal: jm0 } });
+      say({ done: true, result: { ok: true, removed: ids, counts, before, after: fs.statSync(w.db).size, compacted: !!w.compact, journal: jm0, repaired } });
       return;
     }
     // compact
     const free = db.prepare('PRAGMA freelist_count').get().freelist_count, pages = db.prepare('PRAGMA page_count').get().page_count;
     finish(db, jm0, true, 0.45); open = false;
-    say({ done: true, result: { ok: true, before, after: fs.statSync(w.db).size, freePages: free, pages, journal: jm0 } });
+    say({ done: true, result: { ok: true, before, after: fs.statSync(w.db).size, freePages: free, pages, journal: jm0, repaired } });
   } finally { if (open) { try { db.close(); } catch (_) {} } }
 })().catch(e => say({ done: true, error: e.inuse ? 'INUSE' : e.message }));
 `;
@@ -625,14 +639,15 @@ function createArrCare (d) {
         addHistory({ action: 'cleanup', app: 'radarr', title: 'Radarr’s database is damaged: nothing removed', ok: false, note: r.problems.slice(0, 2).join('; ') + '. Nothing was changed. Restore one of Radarr’s own backups (System → Backup), or the copy just saved: ' + name + '.', who: who || '' });
         return;
       }
-      if (r.none) { try { fs.unlinkSync(path.join(DIR, name)); } catch (_) {} throw new Error('None of those movies have a ' + Object.keys(types).filter(k => types[k]).map(k => KIND_LABEL[k]).join(', ') + ' file any more, so nothing was removed'); }
+      const fixedIdx = (r.repaired || []).length ? ' Repaired ' + (r.repaired.length === 1 ? 'a damaged index' : r.repaired.length + ' damaged indexes') + ' first (' + r.repaired.join(', ') + ': rebuilt from Radarr’s own data).' : '';
+      if (r.none) { if (fixedIdx) { st.integrity.radarr = { ok: true, problems: [], count: 0, at: Date.now() }; save(); throw new Error('None of those movies have a ' + Object.keys(types).filter(k => types[k]).map(k => KIND_LABEL[k]).join(', ') + ' file any more, so nothing was removed.' + fixedIdx + ' Backup: ' + name + '.'); } try { fs.unlinkSync(path.join(DIR, name)); } catch (_) {} throw new Error('None of those movies have a ' + Object.keys(types).filter(k => types[k]).map(k => KIND_LABEL[k]).join(', ') + ' file any more, so nothing was removed'); }
       st.integrity.radarr = { ok: true, problems: [], count: 0, at: Date.now() }; save();
       if (d.libraryChanged) { try { d.libraryChanged(); } catch (_) {} }
       try { await measure('radarr', 'after removing finished movies'); } catch (_) {}
       const kinds = {}; kept.forEach(m => { const k = KIND_LABEL[fileKind(m.movieFile.quality)] || 'other'; kinds[k] = (kinds[k] || 0) + 1; });
       const n = r.removed.length;
       const note = 'Removed ' + n + ' movie' + (n === 1 ? '' : 's') + ' from radarr.db while Radarr was stopped (' + Object.keys(kinds).map(k => kinds[k] + ' ' + k).join(', ') + '). Files kept on disk, and MEDIARR still shows and plays them'
-        + (opts.exclusion ? '; import lists won’t add them back' : '') + '.' + (r.compacted ? ' Database compacted: ' + fmtSize(r.before) + ' → ' + fmtSize(r.after) + '.' : '') + ' Backup first: ' + name + '. Start Radarr again when you’re ready.';
+        + (opts.exclusion ? '; import lists won’t add them back' : '') + '.' + fixedIdx + (r.compacted ? ' Database compacted: ' + fmtSize(r.before) + ' → ' + fmtSize(r.after) + '.' : '') + ' Backup first: ' + name + '. Start Radarr again when you’re ready.';
       addHistory({ action: 'cleanup', app: 'radarr', title: 'Removed ' + n + ' finished movie' + (n === 1 ? '' : 's') + ' from radarr.db', ok: true, note, who: who || '', stopped: true, movies: kept.slice(0, 1000).map(m => m.title + (m.year ? ' (' + m.year + ')' : '') + ' · ' + m.movieFile.quality.quality.name) });
       d.notify('jobs', '🧽 Finished movies removed from radarr.db', note, 'good');
     });
@@ -676,7 +691,8 @@ function createArrCare (d) {
       }
       let after = null; try { after = await measure(id, 'after compacting while stopped'); } catch (_) {}
       const saved = Math.max(0, r.before - r.after);
-      const note = 'From ' + fmtSize(r.before) + ' to ' + fmtSize(r.after) + (saved ? ' (' + fmtSize(saved) + ' smaller)' : '') + '. No damage found. Backup first: ' + name + '. Start ' + L + ' again when you’re ready.';
+      const fixedNote = (r.repaired || []).length ? ' Repaired ' + (r.repaired.length === 1 ? 'a damaged index' : r.repaired.length + ' damaged indexes') + ' (' + r.repaired.join(', ') + ': rebuilt from ' + L + '’s own data); everything checks out now.' : ' No damage found.';
+      const note = 'From ' + fmtSize(r.before) + ' to ' + fmtSize(r.after) + (saved ? ' (' + fmtSize(saved) + ' smaller)' : '') + '.' + fixedNote + ' Backup first: ' + name + '. Start ' + L + ' again when you’re ready.';
       addHistory({ action: 'offline', app: id, title: 'Compacted ' + L + '’s database while it was stopped', ok: true, note, who: who || '', before: r.before, after: r.after, backup: name });
       d.notify('jobs', '🧰 ' + L + '’s database compacted', note, 'good');
     });
@@ -793,9 +809,9 @@ function createArrCare (d) {
       if (p === '/api/admin/arrcare/integrity') {
         const id = String(b.app || ''); const loc = APPS[id] && locate(id); if (!loc || !loc.db) return d.sendJSON(res, 400, { message: 'MEDIARR can’t reach that app’s data folder' });
         startJob('integrity', 'Checking ' + APPS[id].label + '’s database', async () => {
-          const r = await runWorker({ job: 'integrity', db: loc.db }, null, 2 * 3600000);
+          const r = await runWorker({ job: 'integrity', db: loc.db, full: true }, null, 2 * 3600000);
           st.integrity[id] = Object.assign(r, { at: Date.now() }); save();
-          addHistory({ action: 'integrity', app: id, title: 'Checked ' + APPS[id].label + '’s database', ok: r.ok, note: r.ok ? 'No damage found' : (r.count || r.problems.length) + ' problems: ' + r.problems.slice(0, 2).join('; ') });
+          addHistory({ action: 'integrity', app: id, title: 'Checked ' + APPS[id].label + '’s database', ok: r.ok, note: r.ok ? 'No damage found' : r.indexOnly ? 'Only indexes are damaged (' + (r.count || r.problems.length) + ' problems, e.g. ' + r.problems[0] + '). Repairable: stop ' + APPS[id].label + ' and use Compact while stopped, which rebuilds them from the data.' : (r.count || r.problems.length) + ' problems: ' + r.problems.slice(0, 2).join('; '), who: me.username });
         });
         return d.sendJSON(res, 202, { ok: true });
       }
