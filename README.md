@@ -5,6 +5,7 @@
 ## MEDIARR 2.31
 
 - **Compact while stopped**: compact and check Radarr's, Sonarr's or Lidarr's database directly while the app is stopped, with a backup first. See [Compact while stopped](#compact-while-stopped).
+- **Clean up finished movies with Radarr stopped**: the cleanup works on `radarr.db` directly, with a backup first and an optional compact afterwards; much faster for big libraries. See [Clean up finished movies](#clean-up-finished-movies).
 
 ## MEDIARR 2.30
 
@@ -2002,6 +2003,8 @@ Start the app again afterwards. MEDIARR needs **write** access to the data folde
 2. Untick any you want to keep, then **Remove N movies from Radarr**, and confirm.
 3. With **Back up Radarr before removing** ticked (the default), Radarr makes a fresh backup first; MEDIARR saves it with your backups here as `…_before-cleanup.zip`, together with `removed-movies.json` (title, year, TMDB id, quality and path of each removed movie). If the backup fails, nothing is removed.
 4. With **Don't let import lists add them back** ticked (the default), Radarr adds each one to its list exclusions.
+
+**With Radarr stopped**, the same card works on `radarr.db` directly (when MEDIARR can see Radarr's data folder; the card says so). It's much faster for big lists: 40,000 movies are read in under a second and thousands removed in a couple of seconds. MEDIARR locks the database (stopping with nothing changed if anything still has it open), **always** backs it up first (`…_before-cleanup.zip`), checks it for damage, then, under the lock, reads each picked movie again and removes only those that still have a WEB, BluRay or Remux file: their rows in Movies and in every table linked by movie id (files, history, blocklist, extra files…), plus import-list exclusions when ticked, all in one transaction. Titles and metadata are left for Radarr's own housekeeping, since import lists and collections share them. **Compact the database afterwards** (ticked to start) then VACUUMs it. MEDIARR records every movie as kept before anything is deleted, so they still show as added and play. Start Radarr again when it's done. Works with Radarr 4.1+ (MovieMetadata) and older layouts.
 
 Just before removing, MEDIARR checks every picked movie again and leaves out any that no longer qualify (it lost its file, or it's now a CAM). The result, with the list of removed movies, is shown on the card and in the history, and sends a notification.
 

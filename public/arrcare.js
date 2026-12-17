@@ -146,14 +146,20 @@ function appCard(V,a){
 /* clean up finished movies (2.30): Radarr movies whose file is WEB / BluRay / Remux come off Radarr's list; files stay */
 function cleanCard(V,d){
   const ra=d.apps.find(a=>a.id==='radarr'&&a.configured);
-  if(!ra||!ra.ok)return '';
-  const C=V.cl||(V.cl={types:Object.assign({},d.cleanup.types),backupFirst:d.cleanup.backupFirst,exclusion:d.cleanup.exclusion,pv:null,sel:new Set(),sure:false,loading:false,err:''});
+  // Radarr stopped: the cleanup works on radarr.db directly, if MEDIARR can see it
+  if(!ra||!(ra.ok||(ra.folder&&ra.folder.found)))return '';
+  const off=!ra.ok;
+  const C=V.cl||(V.cl={types:Object.assign({},d.cleanup.types),backupFirst:d.cleanup.backupFirst,exclusion:d.cleanup.exclusion,compact:true,pv:null,sel:new Set(),sure:false,loading:false,err:''});
+  if(C.pv&&(C.pv.mode==='database')!==off){C.pv=null;C.sel.clear();C.sure=false;}   // Radarr stopped or started since the list was made
   const busy=!!d.job, P=C.pv, n=C.sel.size;
   const T=[['web','WEB','WEB-DL, WEBRip'],['bluray','BluRay','Blu-ray encodes, BR-DISK'],['remux','Remux','Untouched Blu-ray video']];
-  let h='<div class="ac-card" id="acClean"><h4>'+I.film+'Clean up finished movies<small>Radarr</small></h4>'
+  let h='<div class="ac-card" id="acClean"><h4>'+I.film+'Clean up finished movies<small>'+(off?'Radarr is stopped: works on radarr.db':'Radarr')+'</small></h4>'
+    +(off?'<div class="ac-note" style="margin-bottom:10px">'+I.warn+'<div>Radarr isn’t answering, so MEDIARR works on <b>radarr.db</b> directly. Keep Radarr stopped until it’s done. MEDIARR locks the database, always backs it up first, checks it for damage, and changes nothing if anything still has it open. Needs write access to Radarr’s data folder.</div></div>':'')
     +'<div class="ac-s">Takes movies off Radarr’s list once their file is a finished copy, so Radarr stops watching them. <b style="color:var(--t)">The files stay on disk</b>, so Plex keeps them. Movies with a CAM, TS or other early copy, and movies without a file yet, are kept so Radarr keeps looking for them.</div>'
     +'<div class="ac-cl-types">'+T.map(([k,l,t])=>'<label class="ac-cb" title="'+esc(t)+'"><input type="checkbox" data-cltype="'+k+'"'+(C.types[k]?' checked':'')+'>'+l+'</label>').join('')+'</div>'
-    +'<div class="ac-cl-opts"><label class="ac-cb"><input type="checkbox" data-clopt="backupFirst"'+(C.backupFirst?' checked':'')+'><span>Back up Radarr before removing<small>A fresh Radarr backup, plus the list of removed movies, saved with your backups here. If the backup fails, nothing is removed.</small></span></label>'
+    +'<div class="ac-cl-opts">'+(off?'<label class="ac-cb"><input type="checkbox" checked disabled><span>Back up radarr.db before removing<small>Always, while Radarr is stopped: MEDIARR changes its database itself.</small></span></label>'
+      +'<label class="ac-cb"><input type="checkbox" data-clopt="compact"'+(C.compact?' checked':'')+'><span>Compact the database afterwards<small>Rewrites it in order and drops the space the removed movies leave behind. Takes longer with a big database.</small></span></label>'
+      :'<label class="ac-cb"><input type="checkbox" data-clopt="backupFirst"'+(C.backupFirst?' checked':'')+'><span>Back up Radarr before removing<small>A fresh Radarr backup, plus the list of removed movies, saved with your backups here. If the backup fails, nothing is removed.</small></span></label>')
     +'<label class="ac-cb"><input type="checkbox" data-clopt="exclusion"'+(C.exclusion?' checked':'')+'><span>Don’t let import lists add them back<small>Radarr adds each one to its list exclusions.</small></span></label></div>'
     +'<div class="ac-row"><button class="ac-btn'+(P?'':' pri')+'" data-cl="find"'+(busy||C.loading||!Object.values(C.types).some(Boolean)?' disabled':'')+'>'+(C.loading?'<span class="ac-spin"></span>Reading Radarr…':I.scan+(P?'Find again':'Find movies'))+'</button></div>';
   if(C.err)h+='<div class="ac-note bad" style="margin-top:10px">'+I.warn+'<div>'+esc(C.err)+'</div></div>';
@@ -166,8 +172,8 @@ function cleanCard(V,d){
       h+='<div class="ac-cl-list">'+P.remove.map(m=>'<label class="ac-cl-row"><input type="checkbox" data-clid="'+m.id+'"'+(C.sel.has(m.id)?' checked':'')+'><span class="tx" title="'+esc(m.path)+'">'+esc(m.title)+(m.year?' ('+m.year+')':'')+'</span><span class="q">'+esc(m.quality)+'</span><span class="sz">'+(m.size?fmtB(m.size):'')+'</span></label>').join('')+'</div>'
         +'<div class="ac-cl-bar"><span class="ac-s">'+n.toLocaleString()+' selected · <a href="#" data-cl="all">all</a> · <a href="#" data-cl="none">none</a></span>'
         +(C.sure?'<button class="ac-btn sm" data-cl="cancel">Cancel</button>':'')
-        +'<button class="ac-btn '+(C.sure?'warn':'pri')+'" data-cl="remove"'+(busy||!n?' disabled':'')+'>'+I.trash+(C.sure?'Sure? Remove '+n.toLocaleString()+' from Radarr':'Remove '+n.toLocaleString()+' movie'+(n===1?'':'s')+' from Radarr')+'</button></div>';
-      if(C.sure)h+='<div class="ac-note" style="margin-top:10px">'+I.warn+'<div>'+n.toLocaleString()+' movie'+(n===1?'':'s')+' will come off Radarr’s list. Their files stay on disk'+(C.exclusion?' and import lists won’t add them back':'')+'.'+(C.backupFirst?' Radarr is backed up first.':' <b>No backup is made first.</b>')+' To bring one back, add it in Radarr again and it finds the file.</div></div>';
+        +'<button class="ac-btn '+(C.sure?'warn':'pri')+'" data-cl="remove"'+(busy||!n?' disabled':'')+'>'+I.trash+(C.sure?'Sure? Remove '+n.toLocaleString()+' from '+(off?'radarr.db':'Radarr'):'Remove '+n.toLocaleString()+' movie'+(n===1?'':'s')+' from '+(off?'radarr.db':'Radarr'))+'</button></div>';
+      if(C.sure)h+='<div class="ac-note" style="margin-top:10px">'+I.warn+'<div>'+n.toLocaleString()+' movie'+(n===1?'':'s')+' will come off Radarr’s list. Their files stay on disk'+(C.exclusion?' and import lists won’t add them back':'')+'.'+(off?' radarr.db is backed up first'+(C.compact?' and compacted afterwards':'')+'. Keep Radarr stopped until it’s done.':C.backupFirst?' Radarr is backed up first.':' <b>No backup is made first.</b>')+' To bring one back, add it in Radarr again and it finds the file.</div></div>';
     }
   }
   const lc=lastOf(d,'cleanup');
@@ -222,7 +228,7 @@ function wire(V){
   if(C){
     const saveCl=()=>api('/api/admin/arrcare/settings',{cleanup:{types:C.types,backupFirst:C.backupFirst,exclusion:C.exclusion}}).catch(()=>{});
     B.querySelectorAll('[data-cltype]').forEach(x=>x.onchange=()=>{C.types[x.dataset.cltype]=x.checked;C.pv=null;C.sel.clear();C.sure=false;saveCl();paint(V);});
-    B.querySelectorAll('[data-clopt]').forEach(x=>x.onchange=()=>{C[x.dataset.clopt]=x.checked;C.sure=false;saveCl();paint(V);});
+    B.querySelectorAll('[data-clopt]').forEach(x=>x.onchange=()=>{C[x.dataset.clopt]=x.checked;C.sure=false;if(x.dataset.clopt!=='compact')saveCl();paint(V);});
     B.querySelectorAll('[data-clid]').forEach(x=>x.onchange=()=>{const id=Number(x.dataset.clid);if(x.checked)C.sel.add(id);else C.sel.delete(id);C.sure=false;paint(V);});
     const cl=k=>B.querySelector('[data-cl='+k+']');
     if(cl('find'))cl('find').onclick=async()=>{C.loading=true;C.err='';C.sure=false;paint(V);try{C.pv=await api('/api/admin/arrcare/cleanup/preview',{types:C.types});C.sel=new Set(C.pv.remove.map(m=>m.id));}catch(e){C.err=e.message;C.pv=null;}C.loading=false;paint(V);};
@@ -236,7 +242,7 @@ function wire(V){
     if(cl('remove'))cl('remove').onclick=async()=>{
       if(!C.sure){C.sure=true;paint(V);return;}
       cl('remove').disabled=true;
-      try{await api('/api/admin/arrcare/cleanup',{ids:[...C.sel],types:C.types,backupFirst:C.backupFirst,exclusion:C.exclusion});C.pv=null;C.sel.clear();C.sure=false;C.kept=null;V.open.clmov=true;}
+      try{await api('/api/admin/arrcare/cleanup',{ids:[...C.sel],types:C.types,backupFirst:C.backupFirst,exclusion:C.exclusion,compact:C.compact});C.pv=null;C.sel.clear();C.sure=false;C.kept=null;V.open.clmov=true;}
       catch(e){C.err=e.message;C.sure=false;}
       load(V);
     };
