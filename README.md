@@ -2,6 +2,11 @@
 
 # MEDIARR
 
+## MEDIARR 2.31
+
+- **Compact while stopped**: compact and check Radarr's, Sonarr's or Lidarr's database directly while the app is stopped, with a backup first. See [Compact while stopped](#compact-while-stopped).
+- **Clean up finished movies with Radarr stopped**: the cleanup works on `radarr.db` directly, with a backup first and an optional compact afterwards; much faster for big libraries. See [Clean up finished movies](#clean-up-finished-movies).
+
 ## MEDIARR 2.30
 
 - **2.30.1**: fixes MEDIARR slowing down or hanging after a large cleanup (tens of thousands of kept movies).
@@ -264,7 +269,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.30.1-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.31.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -283,7 +288,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.30.1 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.31.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -1979,6 +1984,17 @@ Backups are saved in `arr-backups/` in MEDIARR's data folder, and can be downloa
 
 **Optional: measuring.** If MEDIARR can read an app's data folder (the one with `radarr.db` and `config.xml`; in Docker, mount it into MEDIARR, read-only is enough), the page shows the database's size, empty space and how much is out of order, measured before and after defragmenting (e.g. *radarr.db: fragmentation 64% → 0%, size 412 MB → 380 MB*), and **Check for damage** runs SQLite's integrity check. **Find data folder…** opens a folder picker that marks the right folder; common locations are found by themselves.
 
+### Compact while stopped
+
+When Radarr, Sonarr or Lidarr is **stopped** (or won't start), its card in this window says it isn't answering and, if MEDIARR can see the app's data folder, offers **Compact while stopped** along with **Measure** and **Check for damage**. Defragment needs the app running (the app does the work); this works on the database file directly instead:
+
+1. MEDIARR makes sure the app doesn't answer, then locks the database so nothing else can open it. If anything still has it open (the app's container still running, say), it stops with nothing changed.
+2. It saves a backup of the database as it is (`…_before-compact.zip`, with the other backups here; streamed, so any size works).
+3. It checks the database for damage (`integrity_check`). If it's damaged, nothing is changed: restore one of the app's own backups, or the copy just saved.
+4. It compacts it (`VACUUM`: rewritten in order, empty space dropped), updates its statistics (`ANALYZE`), puts it back in WAL mode if it was, and measures it again.
+
+Start the app again afterwards. MEDIARR needs **write** access to the data folder for this (Measure and Check only read), and free space for about twice the database (plus the backup). It runs in the background, so MEDIARR stays usable while a big database is compacted. API: `POST /api/admin/arrcare/offline` (`{app}`).
+
 ### Clean up finished movies
 
 **Clean up finished movies** (in this window, when Radarr is connected) takes movies off Radarr's list once their file is a finished copy, so Radarr stops watching them. **The files stay on disk**, so Plex keeps them. Which files count is up to you: **WEB** (WEB-DL, WEBRip), **BluRay** (Blu-ray encodes and BR-DISK) and **Remux**, all ticked to start. Everything else is kept so Radarr keeps looking for a better copy: CAM, TELESYNC, TELECINE and workprints, screeners, DVD, HDTV, unknown sources, and movies with no file yet. The kind of file comes from the quality Radarr recorded for it (its source and modifier).
@@ -1987,6 +2003,8 @@ Backups are saved in `arr-backups/` in MEDIARR's data folder, and can be downloa
 2. Untick any you want to keep, then **Remove N movies from Radarr**, and confirm.
 3. With **Back up Radarr before removing** ticked (the default), Radarr makes a fresh backup first; MEDIARR saves it with your backups here as `…_before-cleanup.zip`, together with `removed-movies.json` (title, year, TMDB id, quality and path of each removed movie). If the backup fails, nothing is removed.
 4. With **Don't let import lists add them back** ticked (the default), Radarr adds each one to its list exclusions.
+
+**With Radarr stopped**, the same card works on `radarr.db` directly (when MEDIARR can see Radarr's data folder; the card says so). It's much faster for big lists: 40,000 movies are read in under a second and thousands removed in a couple of seconds. MEDIARR locks the database (stopping with nothing changed if anything still has it open), **always** backs it up first (`…_before-cleanup.zip`), checks it for damage, then, under the lock, reads each picked movie again and removes only those that still have a WEB, BluRay or Remux file: their rows in Movies and in every table linked by movie id (files, history, blocklist, extra files…), plus import-list exclusions when ticked, all in one transaction. Titles and metadata are left for Radarr's own housekeeping, since import lists and collections share them. **Compact the database afterwards** (ticked to start) then VACUUMs it. MEDIARR records every movie as kept before anything is deleted, so they still show as added and play. Start Radarr again when it's done. Works with Radarr 4.1+ (MovieMetadata) and older layouts.
 
 Just before removing, MEDIARR checks every picked movie again and leaves out any that no longer qualify (it lost its file, or it's now a CAM). The result, with the list of removed movies, is shown on the card and in the history, and sends a notification.
 
