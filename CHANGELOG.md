@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.32.0
+
+### Christmas
+
+- **Snow.** Snowflakes drift over MEDIARR (some plain, some six-pointed, nearer ones bigger and faster, with a slow wind), snow rests on top of the MEDIARR wordmark (fitted to the letters, on every page: sign-in, desktop, phone, music) and on top of the panels: the sign-in card, search tabs and search box, home page stat boxes, Continue Watching posters, request rows, search-result posters, phone cards. Each drift is drawn for its panel: piled in the middle, tapering at the ends, with a few drips over the edge. Panels that clip their edges get their snow just inside the top, under badges and buttons. Panels that appear later get snow too.
+- **Appearance → Snow**: **Christmas season** (1 December to 6 January, the default), **On** (all year) or **Off**; saved to your account like the rest of Appearance. Works with every theme.
+- **Christmas theme**: pine green, cranberry red and gold.
+- The falling snow never takes clicks or focus, pauses while the tab is hidden, and is lighter for people whose device asks for reduced motion.
+
 ## 2.31.1
 
 ### Fixes

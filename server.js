@@ -1013,7 +1013,7 @@ function staticEntry (full) {
     let raw = fs.readFileSync(full);
     // Stamp the release onto MEDIARR's own scripts (/v200.js → /v200.js?v=2.7.0) so a
     // browser, proxy or CDN holding an old copy must fetch the new one after an update.
-    if (full.endsWith('.html')) raw = Buffer.from(raw.toString('utf8').replace(/(<script\s+src="\/(?:v\d{3}|nav|appearance|player|playback|monitor|vlinks|health|plexcare|history|arrcare|guard)\.js)(")/g, '$1?v=' + encodeURIComponent(APP_VERSION) + '$2'));
+    if (full.endsWith('.html')) raw = Buffer.from(raw.toString('utf8').replace(/(<script\s+src="\/(?:v\d{3}|nav|appearance|player|playback|monitor|vlinks|health|plexcare|history|arrcare|guard|snow)\.js)(")/g, '$1?v=' + encodeURIComponent(APP_VERSION) + '$2'));
     e = { mtimeMs: st.mtimeMs, size: st.size, raw, etag: '"' + crypto.createHash('sha1').update(raw).digest('hex').slice(0, 20) + '"', gzip: null, br: null };
     _staticCache.set(full, e);
   }
@@ -1752,10 +1752,11 @@ function sanitizeTheme (t) {
   return out;
 }
 function userTheme (username) { const u = findUser(username); return (u && u.theme) ? sanitizeTheme(u.theme) : { base: 'dark', modes: { dark: {}, light: {} } }; }
-const APPEARANCE_DEFAULTS = { theme: 'mediarr', font: 'default', size: 'md', hoverDelay: 'normal', coverSize: 'default' };
+const APPEARANCE_DEFAULTS = { theme: 'mediarr', font: 'default', size: 'md', hoverDelay: 'normal', coverSize: 'default', snow: 'season' };
 const APPEARANCE_CHOICES = {
   font: ['default', 'system', 'serif', 'mono', 'classic'], size: ['sm', 'md', 'lg', 'xl'],
-  hoverDelay: ['instant', 'short', 'normal', 'long', 'xlong'], coverSize: ['smallest', 'small', 'default', 'large', 'largest']
+  hoverDelay: ['instant', 'short', 'normal', 'long', 'xlong'], coverSize: ['smallest', 'small', 'default', 'large', 'largest'],
+  snow: ['season', 'on', 'off']   // 2.32: falling snow + snow on the logo and panels
 };
 function sanitizeAppearance (b) {
   b = b && typeof b === 'object' ? b : {};
