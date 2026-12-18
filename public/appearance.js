@@ -18,6 +18,7 @@
     ['aqua', 'Aqua', 'dark', '#13ecf3', '#966fb3', '#ffe999', '#0f1a6c', '#1a368b', '#d2f2ff'],
     ['autumn', 'Autumn', 'light', '#8c0327', '#d85251', '#d59b6a', '#826a5c', '#f1f1f1', '#141414'],
     ['black', 'Black', 'dark', '#4a4a4a', '#3a3a3a', '#5a5a5a', '#373737', '#000000', '#d6d6d6'],
+    ['christmas', 'Christmas', 'dark', '#e0474c', '#2fa36b', '#f2c45a', '#173a2b', '#0d1f17', '#f5efe3'],
     ['bumblebee', 'Bumblebee', 'light', '#f7c300', '#ff8a00', '#000000', '#3f3d38', '#ffffff', '#1a1a1a'],
     ['business', 'Business', 'dark', '#1c4e80', '#7c909a', '#ea6947', '#23282e', '#202020', '#cfcfcf'],
     ['caramellatte', 'Caramellatte', 'light', '#000000', '#3c0d00', '#8a3d23', '#c63600', '#fff7ed', '#7c2d12'],
@@ -62,7 +63,9 @@
   var SIZES = [['sm', 'Small', 0.9], ['md', 'Medium', 1], ['lg', 'Large', 1.1], ['xl', 'Extra Large', 1.2]];
   var DELAYS = [['instant', 'Instant', 0], ['short', 'Short', 100], ['normal', 'Normal', 200], ['long', 'Long', 450], ['xlong', 'Extra Long', 800]];
   var COVERS = [['smallest', 'Smallest', 0.72], ['small', 'Small', 0.86], ['default', 'Default', 1], ['large', 'Large', 1.2], ['largest', 'Largest', 1.45]];
-  var DEFAULTS = { theme: 'mediarr', font: 'default', size: 'md', hoverDelay: 'normal', coverSize: 'default' };
+  // snow (2.32): falling snow and snow resting on the logo and panels; "season" = 1 December to 6 January
+  var SNOW = [['season', 'Christmas season', 'From 1 December to 6 January'], ['on', 'On', 'All year'], ['off', 'Off', 'Never']];
+  var DEFAULTS = { theme: 'mediarr', font: 'default', size: 'md', hoverDelay: 'normal', coverSize: 'default', snow: 'season' };
   var VARS = ['bg', 'bg2', 'panel', 'panel2', 'line', 'txt', 'muted', 'gold', 'gold-dim', 'on-gold', 'hover', 'shadow', 'radarr', 'sonarr', 'lidarr', 'green', 'red',
     'bs-body-bg', 'bs-body-color', 'bs-border-color', 'bs-secondary-color', 'bs-primary', 'bs-primary-rgb', 'bs-emphasis-color', 'bs-secondary-bg', 'bs-tertiary-bg', 'bs-link-color', 'bs-link-hover-color', 'bs-link-color-rgb'];
 
@@ -109,7 +112,8 @@
     if (!has(SIZES, p.size)) p.size = DEFAULTS.size;
     if (!has(DELAYS, p.hoverDelay)) p.hoverDelay = DEFAULTS.hoverDelay;
     if (!has(COVERS, p.coverSize)) p.coverSize = DEFAULTS.coverSize;
-    return { theme: p.theme, font: p.font, size: p.size, hoverDelay: p.hoverDelay, coverSize: p.coverSize };
+    if (!has(SNOW, p.snow)) p.snow = DEFAULTS.snow;
+    return { theme: p.theme, font: p.font, size: p.size, hoverDelay: p.hoverDelay, coverSize: p.coverSize, snow: p.snow };
   }
   var cur = DEFAULTS;
   try { cur = clean(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch (e) { cur = clean(null); }
@@ -195,6 +199,7 @@
 
   /* ---------- settings panel (shared by every page) ---------- */
   var ICON = {
+    snow: '<path d="M12 2v20M4.9 6.5l14.2 11M19.1 6.5 4.9 17.5M9.5 3.5 12 6l2.5-2.5M9.5 20.5 12 18l2.5 2.5"/>',
     theme: '<path d="M12 22a10 10 0 1 1 10-10c0 2.5-2 3-3.5 3H16a2 2 0 0 0-1.5 3.3A2 2 0 0 1 12 22z"/><circle cx="7.5" cy="10.5" r="1.2"/><circle cx="11" cy="7" r="1.2"/><circle cx="15.5" cy="8.5" r="1.2"/>',
     font: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h8M12 8v9"/>',
     size: '<path d="M4 20h7M7.5 20V8M4 8h7M14 20h6M17 20v-7M14 13h6"/>',
@@ -236,6 +241,8 @@
       '<section class="ap-sec">' + head('size', 'Font size') + checks('apSize', SIZES, p.size, function (x) { return 'font-size:' + Math.round(14 * x[2]) + 'px'; }) + '</section></div>' +
       '<div class="ap-two"><section class="ap-sec">' + head('delay', 'Grid hover delay', 'How long you hover over a poster or album cover before it lifts and shows its play button.') + slider('hoverDelay', DELAYS, p.hoverDelay, 'Delay') + '</section>' +
       '<section class="ap-sec">' + head('cover', 'Grid cover size', 'Makes posters and album covers in grids smaller or larger; rows stay full and evenly spaced.') + slider('coverSize', COVERS, p.coverSize, 'Cover size') + '</section></div>' +
+      '<section class="ap-sec">' + head('snow', 'Snow', 'Snowflakes falling over MEDIARR, with snow resting on the MEDIARR logo and on top of the panels. Goes well with the <b>Christmas</b> theme, or any other.') +
+        checks('apSnow', SNOW.map(function (x) { return [x[0], x[1] + ' (' + x[2].charAt(0).toLowerCase() + x[2].slice(1) + ')']; }), p.snow, function () { return ''; }) + '</section>' +
       '<div class="ap-foot"><span class="ap-msg" aria-live="polite"></span><button type="button" class="ap-reset">Reset appearance</button></div>' +
       '</div>';
     var msg = box.querySelector('.ap-msg');
@@ -251,6 +258,7 @@
     box.querySelectorAll('[data-ap-theme]').forEach(function (b) { b.onclick = function () { change({ theme: b.getAttribute('data-ap-theme') }); }; });
     box.querySelectorAll('input[name=apFont]').forEach(function (r) { r.onchange = function () { change({ font: r.value }); }; });
     box.querySelectorAll('input[name=apSize]').forEach(function (r) { r.onchange = function () { change({ size: r.value }); }; });
+    box.querySelectorAll('input[name=apSnow]').forEach(function (r) { r.onchange = function () { change({ snow: r.value }); }; });
     box.querySelectorAll('[data-ap-range]').forEach(function (r) {
       var name = r.getAttribute('data-ap-range'), list = name === 'hoverDelay' ? DELAYS : COVERS;
       r.oninput = function () {
@@ -304,7 +312,7 @@
 
   apply(cur);
   window.MediarrAppearance = {
-    THEMES: THEMES, FONTS: FONTS, SIZES: SIZES, DELAYS: DELAYS, COVERS: COVERS, DEFAULTS: DEFAULTS,
+    THEMES: THEMES, FONTS: FONTS, SIZES: SIZES, DELAYS: DELAYS, COVERS: COVERS, SNOW: SNOW, DEFAULTS: DEFAULTS,
     get: function () { return cur; },
     isPalette: function () { return cur.theme !== 'mediarr'; },
     apply: apply, set: set, load: load, render: render,

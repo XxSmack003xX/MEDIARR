@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.32
+
+- **Christmas**: a **Christmas** theme (pine green, cranberry red and gold), and **Snow**: snowflakes falling over MEDIARR, snow resting on the MEDIARR logo and on top of the panels. Snow is on during the Christmas season (1 December to 6 January) for everyone, with any theme; turn it on all year or off in **Appearance**. See [Appearance](#appearance).
+
 ## MEDIARR 2.31
 
 - **2.31.1**: a damaged index in Radarr's database (“row … missing from index …”) no longer stops the cleanup or compact with Radarr stopped: MEDIARR rebuilds the index from the data first.
@@ -270,7 +274,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.31.1-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.32.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -289,7 +293,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.31.1 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.32.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -922,11 +926,12 @@ Open them from **Profile** in the desktop menu (**Appearance**), **🎨 Appearan
 
 | Setting | Choices |
 | --- | --- |
-| **Theme** | **MEDIARR** (the original look: light or dark with the header toggle, plus your custom colours) or one of 35 themes, each previewed with its colours |
+| **Theme** | **MEDIARR** (the original look: light or dark with the header toggle, plus your custom colours) or one of 36 themes (including **Christmas**: pine green, cranberry red and gold), each previewed with its colours |
 | **Font** | Default, System UI, Serif, Monospace, Classic Sans (the MEDIARR wordmark keeps its own lettering) |
 | **Font size** | Small, Medium (default), Large, Extra Large — the whole interface scales, like browser zoom |
 | **Grid hover delay** | Instant, Short, Normal (default), Long, Extra Long — how long you hover over a poster or album cover before it lifts and shows its play button |
 | **Grid cover size** | Smallest, Small, Default, Large, Largest — posters and album covers in grids; rows stay full and evenly spaced |
+| **Snow** | **Christmas season** (default: 1 December to 6 January), **On** (all year) or **Off** — snowflakes falling over MEDIARR, snow resting on the MEDIARR wordmark and on top of the panels; works with any theme (try **Christmas**) |
 
 - Changes apply straight away and are saved within a moment; **Reset appearance** goes back to the defaults.
 - On a named theme, the header's light/dark button switches back to MEDIARR's own light or dark look.
@@ -2710,6 +2715,7 @@ MEDIARR/
 │   ├── holidays.js              # Holiday search: holidays, their dates and TMDB keywords (desktop and phone)
 │   ├── arrcare.js               # Radarr & Sonarr maintenance page: backups and defragmenting
 │   ├── guard.js                 # Download guard page
+│   ├── snow.js                  # snow: falling flakes, snow on the logo and panels (Appearance → Snow)
 │   ├── history.js               # Watch history page: watching now, overview, history, CSV, settings
 │   ├── plexcare.js              # Plex maintenance page: database health, optimize, cleanups, settings
 │   └── mobile.html              # Mobile application
