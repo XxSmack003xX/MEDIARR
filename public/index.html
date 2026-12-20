@@ -1068,6 +1068,7 @@
           <div class="field"><label>Service</label>
             <select id="ntKind">
               <option value="discord">Discord — webhook URL</option>
+              <option value="fluxer">Fluxer — webhook URL</option>
               <option value="slack">Slack — webhook URL</option>
               <option value="telegram">Telegram — botToken|chatId</option>
               <option value="ntfy">ntfy — topic URL</option>
@@ -6368,6 +6369,7 @@ function renderAdminAdds(list, q, total){
 // ---- notifications ----
 const NT_HINTS={
   discord:'Discord → Channel settings → Integrations → Webhooks → copy the URL.',
+  fluxer:'In Fluxer, open the channel’s settings → Webhooks, create one and copy its URL (https://api.fluxer.app/v1/webhooks/…). A self-hosted Fluxer’s own webhook URL works too.',
   slack:'Slack → your app → Incoming Webhooks → copy the URL.',
   telegram:'Message @BotFather for a bot token, then enter it as botToken|chatId (get the chat id from @userinfobot).',
   ntfy:'Your topic URL, e.g. https://ntfy.sh/my-mediarr-alerts',
@@ -6401,7 +6403,8 @@ async function loadNotifySettings(){
   document.getElementById('ntAdd').onclick=addNtTarget;
   document.getElementById('ntSave').onclick=saveNotify;
   const k=document.getElementById('ntKind');
-  k.onchange=()=>{ document.getElementById('ntHint').textContent=NT_HINTS[k.value]||''; };
+  const NT_PH={discord:'https://discord.com/api/webhooks/…', fluxer:'https://api.fluxer.app/v1/webhooks/…', slack:'https://hooks.slack.com/services/…', webhook:'https://…'};
+  k.onchange=()=>{ document.getElementById('ntHint').textContent=NT_HINTS[k.value]||''; document.getElementById('ntUrl').placeholder=NT_PH[k.value]||'URL or token'; };
 }
 function renderNtList(){
   const el=document.getElementById('ntList');

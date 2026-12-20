@@ -215,6 +215,7 @@ function createNotifyMedia (d) {
     const title = ev.title || c.title;
     const msg = ev.message || '';
     switch (kind) {
+      case 'fluxer':   // 2.33: Fluxer webhooks take the same embeds as Discord
       case 'discord': {
         let desc = msg ? escMd(msg) : '';
         if (x.epHead) desc += (desc ? '\n\n' : '') + '**' + escMd(x.epHead) + '**';
@@ -228,7 +229,7 @@ function createNotifyMedia (d) {
         if (x.primary) embed.url = x.primary;
         if (x.small) embed.thumbnail = { url: x.small };
         if (x.big) embed.image = { url: x.big };
-        return { url: target.url, method: 'POST', json: { username: 'MEDIARR', embeds: [embed] } };
+        return { url: kind === 'fluxer' && opts.fluxerUrl ? opts.fluxerUrl(target.url) : target.url, method: 'POST', json: { username: 'MEDIARR', embeds: [embed] } };
       }
       case 'slack': {
         const head = x.primary ? '*<' + x.primary + '|' + escSlack(title) + '>*' : '*' + escSlack(title) + '*';
