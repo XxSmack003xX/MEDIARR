@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.33.0
+
+### Fluxer notifications
+
+- **Fluxer** is a new notification destination (Settings → Notifications → **Fluxer — webhook URL**). Paste the webhook URL from the Fluxer channel's settings → Webhooks; a self-hosted Fluxer's own URL works too, and `id/token` alone means fluxer.app.
+- Every notification MEDIARR sends goes there as an embed: adds, downloads, RSS, jobs, blocked streams, errors, services going down and logins, as you choose. Adds and downloads come as media cards (poster, quality and size, plot, and IMDb/TMDB/Trakt links), the same as Discord's. If Fluxer refuses a card, the plain message is sent instead.
+- **Test** sends a test message and an example card from your library.
+- The webhook token is stored on the server and hidden in the settings list, like the other destinations.
+- The URL box's example now follows the chosen destination.
+
 ## 2.32.0
 
 ### Christmas

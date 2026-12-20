@@ -1558,7 +1558,14 @@ function ntfyHeader (v) {
   v = String(v || '');
   return /^[\x20-\x7e]*$/.test(v) ? v : '=?UTF-8?B?' + Buffer.from(v, 'utf8').toString('base64') + '?=';
 }
-const NOTIFY_KINDS = ['discord', 'slack', 'telegram', 'ntfy', 'gotify', 'pushover', 'pushbullet', 'webhook', 'email'];
+const NOTIFY_KINDS = ['discord', 'fluxer', 'slack', 'telegram', 'ntfy', 'gotify', 'pushover', 'pushbullet', 'webhook', 'email'];
+// Fluxer (2.33): its webhooks take Discord-style messages. The URL copied from Fluxer is used as it is (self-hosted
+// instances have their own); "id/token" alone means fluxer.app. A /slack or /github ending is dropped.
+function fluxerUrl (v) {
+  v = String(v || '').trim();
+  if (/^[0-9]+\/[A-Za-z0-9_.-]+$/.test(v)) return 'https://api.fluxer.app/v1/webhooks/' + v;
+  return v.replace(/\/+(slack|github)\/?$/i, '').replace(/\/+$/, '');
+}
 function notifyPayload (kind, target, ev) {
   const title = ev.title || 'MEDIARR';
   const body = ev.message || '';
@@ -1567,6 +1574,8 @@ function notifyPayload (kind, target, ev) {
   switch (kind) {
     case 'discord':
       return { url: target.url, method: 'POST', json: { username: 'MEDIARR', embeds: [{ title, description: body.slice(0, 3800), color: colorMap[ev.level || 'info'] || colorMap.info, timestamp: new Date().toISOString() }] } };
+    case 'fluxer':
+      return { url: fluxerUrl(target.url), method: 'POST', json: { username: 'MEDIARR', embeds: [{ title: title.slice(0, 256), description: body.slice(0, 3800), color: colorMap[ev.level || 'info'] || colorMap.info, timestamp: new Date().toISOString() }] } };
     case 'slack':
       return { url: target.url, method: 'POST', json: { text: '*' + title + '*' + (body ? '\n' + body : '') } };
     case 'telegram': {
@@ -1597,7 +1606,7 @@ async function sendNotification (target, ev) {
     let spec = null;
     try {
       const colorMap = { good: 0x4ade80, warn: 0xe8b04b, bad: 0xf4607a, info: 0x35c5f0 };
-      spec = notifyMedia.payload(target.kind, target, ev, { settings: notifyMedia.settings(readConfig()), color: colorMap[ev.level || 'info'] || colorMap.info });
+      spec = notifyMedia.payload(target.kind, target, ev, { settings: notifyMedia.settings(readConfig()), color: colorMap[ev.level || 'info'] || colorMap.info, fluxerUrl });
     } catch (_) { spec = null; }
     if (spec && spec.url) {
       if (spec.attachUrl) await attachNotifyImage(spec);
