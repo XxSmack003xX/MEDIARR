@@ -589,6 +589,14 @@
   .rolebadge.admin{background:rgba(232,176,75,.18);color:var(--gold)} .rolebadge.user{background:rgba(53,197,240,.16);color:var(--sonarr)}
   .lim-input{width:50px;background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:5px 6px;font-family:inherit;font-size:13px;text-align:center}
   .addlog{border:1px solid var(--line);border-radius:12px;background:var(--panel);max-height:260px;overflow-y:auto}
+  .nf-ck{display:inline-flex!important;gap:7px;align-items:center;cursor:pointer;margin:0!important} .nf-ck input{width:auto!important}
+  .nf-bar{display:flex;gap:12px;align-items:center;margin-bottom:8px} .nf-bar select,.nf-list select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:9px;font-family:inherit} .nf-bar select{width:auto;padding:7px 10px;font-size:13px}
+  .addlog.nf-list{max-height:460px} .nf-list .lr{align-items:center;flex-wrap:wrap}
+  .nf-list .lsvc{min-width:54px;text-align:center} .nf-list .nf-d{flex:none;width:50px;color:var(--muted);font-size:12px} .nf-list .lt a{color:inherit;font-weight:700;text-decoration:none} .nf-list .lt a:hover{text-decoration:underline}
+  .nf-list .nf-sub{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+  .nf-list .nf-act{display:flex;gap:6px;align-items:center;flex:none;max-width:100%} .nf-list .nf-act:empty{display:none} .nf-list .nf-act .btn{padding:6px 12px;font-size:12px;flex:none}
+  .nf-list .nf-act.pick{flex:1 0 100%} .nf-list .nf-act select{flex:1;min-width:0;padding:7px 9px;font-size:12.5px}
+  @media(max-width:600px){.nf-list .lt{flex:1 1 60%} .nf-list .nf-act{flex:1 0 100%;justify-content:flex-end}}
   .addlog .lr{display:flex;gap:10px;align-items:baseline;padding:9px 14px;border-bottom:1px solid var(--line);font-size:13px}
   .addlog .lr:last-child{border-bottom:none}
   .addlog .lu{font-weight:800;flex:none}
@@ -1146,6 +1154,45 @@
         </div>
         <div class="api-doc" id="rssPreview" style="display:none;margin-top:10px"></div>
         <div class="addlog" id="rssLog" style="display:none;margin-top:10px;max-height:260px"></div>
+      </div>
+
+      <div class="svc" data-svc="netflix">
+        <div class="svc-head"><span class="pill" style="background:#b1060f;color:#fff">Netflix</span><h3>New on Netflix <span style="font-weight:500;color:var(--muted);font-size:12px">— add titles from Netflix's release list to Radarr and Sonarr</span></h3></div>
+        <div class="field"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="nfEnabled" style="width:auto"> Add new titles automatically</label>
+          <div class="small">The list comes from <a href="https://media.netflix.com/en/" target="_blank" rel="noopener">media.netflix.com</a>. Only sure matches are added on their own. For names shared by several titles, open the list and choose. A title you later remove from Radarr or Sonarr isn't added again.</div></div>
+        <div class="two">
+          <div class="field"><label>Country</label><select id="nfCountry"></select></div>
+          <div class="field"><label>When adding a show</label><select id="nfMonitor"><option value="all">Get the whole show</option><option value="future">Only new episodes from now on</option></select></div>
+        </div>
+        <div class="two">
+          <div class="field"><label>Days ahead</label><input id="nfAhead" type="number" min="0" max="180"><div class="small">Titles coming in this many days.</div></div>
+          <div class="field"><label>Days back</label><input id="nfBack" type="number" min="0" max="60"><div class="small">Titles already out for up to this many days.</div></div>
+        </div>
+        <div class="two">
+          <div class="field"><label>Check every (hours)</label><input id="nfEvery" type="number" min="1" max="168"></div>
+          <div class="field"><label>Most to add per check</label><input id="nfMax" type="number" min="1" max="100"></div>
+        </div>
+        <div class="field"><label>Include</label>
+          <div style="display:flex;flex-wrap:wrap;gap:8px 18px">
+            <label class="nf-ck"><input type="checkbox" id="nfMovies"> Films (Radarr)</label>
+            <label class="nf-ck"><input type="checkbox" id="nfSeries"> Series (Sonarr)</label>
+            <label class="nf-ck"><input type="checkbox" id="nfDocumentary"> Documentaries</label>
+            <label class="nf-ck"><input type="checkbox" id="nfReality"> Reality</label>
+            <label class="nf-ck"><input type="checkbox" id="nfStandUp"> Stand-up</label>
+            <label class="nf-ck"><input type="checkbox" id="nfKids"> Kids</label>
+          </div>
+        </div>
+        <div class="test-row">
+          <button class="btn btn-gold" id="nfSave">Save</button>
+          <button class="btn btn-ghost" id="nfShow">Show the list</button>
+          <button class="btn btn-ghost" id="nfCheck">Add sure matches now</button>
+          <span class="test-status" id="nfMsg" role="status"></span>
+        </div>
+        <div id="nfListBox" style="display:none;margin-top:12px">
+          <div class="nf-bar"><select id="nfFilter" aria-label="Show"><option value="todo">Not added yet</option><option value="all">Everything</option><option value="unsure">Needs a choice</option><option value="library">In your library</option></select><span class="small" id="nfCount"></span></div>
+          <div class="addlog nf-list" id="nfList"></div>
+        </div>
+        <details id="nfLogBox" style="display:none;margin-top:10px"><summary class="small" style="cursor:pointer">Recent activity</summary><div class="addlog" id="nfLog" style="margin-top:8px;max-height:220px"></div></details>
       </div>
 
       <div class="svc" data-svc="donate">
@@ -1717,6 +1764,7 @@ function openSettings(firstRun){
   if(themeSel) themeSel.value = (config.ui && config.ui.loginTheme) || 'tron';
   loadRssSettings();
   loadNotifySettings();
+  loadNetflixSettings();
   { const su=document.getElementById('sabUrl'); if(su) su.value=(config.sab&&config.sab.url)||'';
     const sk=document.getElementById('sabKey'); if(sk) sk.placeholder=(config.sab&&config.sab.hasKey)?'A key is saved — leave blank to keep it':'from SABnzbd → Config → General'; }
   { const am=document.getElementById('autoAddMins'); if(am) am.value=(config.autoAdd&&config.autoAdd.intervalMinutes!=null)?config.autoAdd.intervalMinutes:5;
@@ -6518,6 +6566,100 @@ async function previewRss(){
     pv.style.display='';
     pv.innerHTML='<b>How MEDIARR reads these releases</b><pre>'+d.preview.map(x=>esc(x.release)+'\n   → '+esc(x.parsed)).join('\n\n')+'</pre>';
   }catch(e){ out.className='test-status err'; out.textContent='✕ '+e.message; }
+}
+// ---- Netflix's release list (2.34) ----
+const NF_CK={nfEnabled:'enabled',nfMovies:'movies',nfSeries:'series',nfDocumentary:'documentary',nfReality:'reality',nfStandUp:'standUp',nfKids:'kids'};
+const NF_VAL={nfCountry:'country',nfMonitor:'monitor',nfAhead:'daysAhead',nfBack:'daysBack',nfEvery:'everyHours',nfMax:'maxPerRun'};
+let _nf={items:[],pending:0,timer:0,seq:0};
+const nfEl=id=>document.getElementById(id);
+function nfMsg(cls,t){ const m=nfEl('nfMsg'); m.className='test-status '+cls; m.textContent=t; }
+async function nfApi(path,opt){
+  const r=await fetch('/api/admin/netflix'+path,opt); let d={}; try{ d=await r.json(); }catch(e){}
+  if(!r.ok) throw Object.assign(new Error(d.message||('HTTP '+r.status)),{data:d}); return d;
+}
+const nfPost=(path,b)=>nfApi(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+async function loadNetflixSettings(){
+  clearTimeout(_nf.timer); _nf.seq++; nfEl('nfListBox').style.display='none'; nfMsg('','');
+  nfEl('nfSave').onclick=()=>nfSave(true); nfEl('nfShow').onclick=nfShow; nfEl('nfCheck').onclick=nfCheck; nfEl('nfFilter').onchange=nfRender;
+  nfEl('nfList').onclick=nfClick;
+  try{ nfFill(await nfApi('')); }catch(e){}
+}
+function nfFill(d){
+  const c=nfEl('nfCountry');
+  if(!c.options.length){
+    let n=x=>x; try{ const dn=new Intl.DisplayNames(['en'],{type:'region'}); n=x=>dn.of(x)||x; }catch(e){}
+    c.innerHTML=d.countries.map(x=>[x,n(x)]).sort((a,b)=>a[1].localeCompare(b[1])).map(x=>`<option value="${esc(x[0])}">${esc(x[1])}</option>`).join('');
+  }
+  Object.keys(NF_CK).forEach(k=>{ nfEl(k).checked=!!d.settings[NF_CK[k]]; });
+  Object.keys(NF_VAL).forEach(k=>{ nfEl(k).value=d.settings[NF_VAL[k]]; });
+  nfLog(d);
+}
+function nfLog(d){
+  const l=d.log||[]; nfEl('nfLogBox').style.display=l.length?'':'none';
+  nfEl('nfLog').innerHTML=l.map(e=>`<div class="lr"><span class="lu">${esc(e.icon||'•')}</span><span class="lt">${e.title?'<b>'+esc(e.title)+'</b> — ':''}${esc(e.msg||'')}</span><span class="ld">${new Date(e.ts).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span></div>`).join('');
+}
+async function nfSave(say){
+  const b={}; Object.keys(NF_CK).forEach(k=>b[NF_CK[k]]=nfEl(k).checked);
+  Object.keys(NF_VAL).forEach(k=>{ const v=nfEl(k).value; if(v!=='') b[NF_VAL[k]]=nfEl(k).type==='number'?Number(v):v; });
+  try{ nfFill(await nfPost('/settings',b)); if(say) nfMsg('ok','✓ Saved'+(b.enabled?'. New titles are added automatically.':'')); if(say&&nfEl('nfListBox').style.display==='') nfLoad(false); return true; }
+  catch(e){ nfMsg('err','✕ '+e.message); return false; }
+}
+async function nfShow(){ nfMsg('load','Reading Netflix’s list…'); if(await nfSave(false)) nfLoad(true); }
+async function nfLoad(fresh){
+  clearTimeout(_nf.timer); const seq=++_nf.seq;
+  try{
+    const d=await nfApi('/titles'+(fresh?'?fresh=1':'')); if(seq!==_nf.seq) return;
+    _nf.items=d.items; _nf.pending=d.pending; nfEl('nfListBox').style.display=''; nfRender();
+    if(d.pending){ nfMsg('load','Matching titles… '+(d.items.length-d.pending)+' of '+d.items.length); _nf.timer=setTimeout(()=>{ if(nfEl('nfList').offsetParent) nfLoad(false); },1500); }
+    else nfMsg('ok','✓ '+d.items.length+' title'+(d.items.length===1?'':'s')+' on the list');
+  }catch(e){ if(seq===_nf.seq) nfMsg('err','✕ '+e.message); }
+}
+function nfRender(){
+  const f=nfEl('nfFilter').value, all=_nf.items;
+  const l=all.filter(x=>f==='all'||(f==='library'?x.status==='library':f==='unsure'?x.status==='unsure'&&!x.skipped:x.status!=='library'&&!x.skipped));
+  nfEl('nfCount').textContent=l.length+' of '+all.length;
+  const label=x=>x.title+(x.year&&!String(x.title).endsWith('('+x.year+')')?' ('+x.year+')':'')+(x.from?' · '+x.from:'');
+  // keep a choice someone is making while the list refreshes
+  const chosen={}; nfEl('nfList').querySelectorAll('select[data-nfpick]').forEach(s=>{ chosen[s.dataset.nfpick]=s.value; });
+  nfEl('nfList').innerHTML=l.map(x=>{
+    const dt=new Date(x.date+'T12:00:00'), app=x.kind==='movie'?'Radarr':'Sonarr';
+    const when=x.exact?dt.toLocaleDateString([],{month:'short',day:'numeric'}):dt.toLocaleDateString([],{month:'short'});
+    const cats=x.cats.filter(c=>c!=='film'&&c!=='series').map(c=>({stand_up:'stand-up'}[c]||c.replace(/_/g,' '))).join(', ');
+    let sub='', act='';
+    const skip=x.skipped?`<button class="btn btn-ghost" data-nfskip="0">Undo skip</button>`:`<button class="btn btn-ghost" data-nfskip="1" title="Don’t add this one automatically">Skip</button>`;
+    if(x.status==='library') sub='In your library'+(x.pick?': '+label(x.pick):'');
+    else if(x.status==='sure'){ sub=(x.skipped?'Skipped · ':x.before?'Added before · ':'')+label(x.pick); act=`<button class="btn btn-gold" data-nfadd="${esc(x.pick.id)}">Add</button>`+(x.before?'':skip); }
+    else if(x.status==='unsure'){ sub=x.skipped?'Skipped':'Which one is it?'; act=`<select data-nfpick="${esc(x.id)}" aria-label="Which title is ${esc(x.title)}"><option value="">Choose…</option>${x.candidates.map(c=>`<option value="${esc(c.id)}"${chosen[x.id]===c.id?' selected':''}${c.have?' disabled':''}>${esc(label(c))}${c.have?' — in your library':''}</option>`).join('')}</select><button class="btn btn-gold" data-nfadd="">Add</button>`+skip; }
+    else if(x.status==='none') sub='Not in '+app+'’s search yet. It’s looked up again later.';
+    else if(x.status==='pending') sub='Matching…';
+    else sub=x.message||'';
+    return `<div class="lr" data-nfid="${esc(x.id)}"><span class="nf-d">${esc(when)}</span><span class="lsvc ${x.kind==='movie'?'radarr':'sonarr'}">${x.kind==='movie'?'Film':'Series'}</span>
+      <span class="lt"><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>${cats?` <span style="color:var(--muted);font-size:12px">${esc(cats)}</span>`:''}<span class="nf-sub">${esc(sub)}</span></span>
+      <span class="nf-act${x.status==='unsure'?' pick':''}">${act}</span></div>`;
+  }).join('')||`<div class="lr"><span class="lt" style="color:var(--muted)">${all.length?'Nothing here.':'Netflix lists nothing for these days.'}</span></div>`;
+}
+async function nfClick(ev){
+  const b=ev.target.closest('button'), row=b&&b.closest('[data-nfid]'); if(!row) return;
+  const x=_nf.items.find(i=>i.id===row.dataset.nfid); if(!x) return;
+  try{
+    if(b.dataset.nfskip!=null){ b.disabled=true; await nfPost('/skip',{id:x.id,skip:b.dataset.nfskip==='1'}); x.skipped=b.dataset.nfskip==='1'; nfRender(); return; }
+    const sel=row.querySelector('select'), pick=b.dataset.nfadd||(sel&&sel.value);
+    if(!pick){ nfMsg('err','Choose which title it is first'); if(sel) sel.focus(); return; }
+    b.disabled=true; b.textContent='Adding…';
+    const r=await nfPost('/add',{id:x.id,pick});
+    x.pick=x.pick||(x.candidates||[]).find(c=>c.id===pick); x.status='library'; x.skipped=false;
+    nfMsg('ok','✓ '+x.title+(r.added?' added':' was already there')); nfRender(); nfApi('').then(nfLog).catch(()=>{});
+  }catch(e){ b.disabled=false; if(b.dataset.nfadd!=null) b.textContent='Add'; nfMsg('err','✕ '+e.message); }
+}
+async function nfCheck(){
+  const b=nfEl('nfCheck'); b.disabled=true; nfMsg('load','Checking… this can take a minute');
+  try{
+    if(!await nfSave(false)) return;
+    const d=await nfPost('/check'), s=d.summary; nfLog(d);
+    nfMsg('ok','✓ '+s.added+' added · '+s.have+' already there'+(s.unsure?' · '+s.unsure+' to choose':'')+(s.notFound?' · '+s.notFound+' not found yet':'')+(s.failed?' · '+s.failed+' failed':'')+(s.left?' · '+s.left+' left for the next check':''));
+    if(nfEl('nfListBox').style.display==='') { const m=nfEl('nfMsg').textContent; await nfLoad(false); nfMsg('ok',m); }
+  }catch(e){ nfMsg('err','✕ '+e.message); if(e.data&&e.data.log) nfLog(e.data); }
+  finally{ b.disabled=false; }
 }
 // ---- SABnzbd queue ----
 { const b=document.getElementById('sabTest');

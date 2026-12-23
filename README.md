@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.34
+
+- **New on Netflix**: add titles from Netflix's own release list ([media.netflix.com](https://media.netflix.com/en/)) to Radarr and Sonarr, one at a time or automatically. See [New on Netflix](#new-on-netflix).
+
 ## MEDIARR 2.33
 
 - **Fluxer notifications**: post MEDIARR's notifications to a Fluxer channel through a webhook, with the same media cards as Discord (poster, details and links). See [Notifications](#notifications).
@@ -278,7 +282,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.33.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.34.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -297,7 +301,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.33.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.34.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -344,6 +348,7 @@ This README is written against the **v2.33.0 source in this repository**. Featur
 - [Download guard](#download-guard)
 - [Favorites and automation](#favorites-and-automation)
 - [RSS auto-add](#rss-auto-add)
+- [New on Netflix](#new-on-netflix)
 - [Notifications](#notifications)
 - [Configuration backups and restore](#configuration-backups-and-restore)
 - [Docker container controls](#docker-container-controls)
@@ -771,6 +776,7 @@ Depending on enabled features, the data directory can contain files such as:
 | `mediarr.db` (+ `-wal`, `-shm`) | SQLite database: activity/audit log, watch progress, Notification Center, error log, service-health history, Plex block log, 2.0 automation settings and login sessions |
 | `favorites.json` | Per-user favorites |
 | `rss.json` | RSS seen-state and RSS run log |
+| `netflix.json` | New on Netflix: matches, titles already added or skipped, and the run log |
 | `autoadd.json` | Resumable auto-add job state |
 | `library-cache.json` | Cached Radarr/Sonarr library index |
 | `tmdb-map.json` | Cached TMDB-to-IMDb/TVDB ID mappings |
@@ -780,7 +786,7 @@ Before 2.2, the database contents lived in `adds.json`, `watch-progress.json`, `
 
 These files are ignored by Git so secrets and runtime state are not accidentally published.
 
-MEDIARR's **built-in application backup** snapshots `config.json`, `users.json`, `favorites.json`, `rss.json`, `autoadd.json`, plus the activity log, watch progress, Notification Center and Plex block log from the database. Database contents are stored in the backup under their pre-2.2 names (`adds.json`, `watch-progress.json`, `v2-state.json`, `blocked.json`), so backups from older versions restore into 2.2 and the other way round. For full disaster recovery, stop MEDIARR and copy the entire data directory so health history, error history, caches and every other runtime file are retained too.
+MEDIARR's **built-in application backup** snapshots `config.json`, `users.json`, `favorites.json`, `rss.json`, `netflix.json`, `autoadd.json`, plus the activity log, watch progress, Notification Center and Plex block log from the database. Database contents are stored in the backup under their pre-2.2 names (`adds.json`, `watch-progress.json`, `v2-state.json`, `blocked.json`), so backups from older versions restore into 2.2 and the other way round. For full disaster recovery, stop MEDIARR and copy the entire data directory so health history, error history, caches and every other runtime file are retained too.
 
 > [!WARNING]
 > `config.json` contains service credentials in plain text on the MEDIARR host. Protect the data directory with appropriate filesystem permissions and backups.
@@ -2105,6 +2111,24 @@ Feed automation is administrator-controlled.
 
 ---
 
+## New on Netflix
+
+**Settings → New on Netflix** (administrators, desktop) reads the release calendar of Netflix's media site, [media.netflix.com](https://media.netflix.com/en/), and adds its titles: films and stand-up to Radarr, series to Sonarr.
+
+- **Show the list** shows what Netflix releases in the chosen days, what each title was matched to, and **Add** and **Skip** buttons.
+- **Add new titles automatically** (off by default) checks every 12 hours, or as often as you set, and adds up to the most per check. **Add sure matches now** does one check right away.
+- Choose the country, the days ahead (30) and back (7), which kinds to include, and whether a show is added whole or only for new episodes.
+
+**Matching.** Netflix's list has only a name, a kind and a date: no year and no IMDb, TMDB or TVDB id, and many names are shared by several titles. A title counts as a sure match only when the name is the same and the release date, the year, or Netflix as studio or network agrees, and only one title fits. Only sure matches are added automatically; for the others the list offers the possible titles to choose from. A title Radarr or Sonarr can't find yet is looked up again later. Live sports and events usually aren't found.
+
+A title that was added, or was already there, is remembered: if you remove it from Radarr or Sonarr it isn't added again on its own. Films not out yet are added without a search; Radarr gets them when they're released.
+
+Netflix has no official public API for this list. MEDIARR reads the same data the site's own page does, so a change to the site can stop it; the card then says so and nothing is added. Requests carry no account or personal details.
+
+API (admins): `GET /api/admin/netflix`; `GET /api/admin/netflix/titles` (`?fresh=1`); `POST /api/admin/netflix/settings`, `/check`, `/add` (`{id, pick}`), `/skip` (`{id, skip}`); `DELETE /api/admin/netflix/log`.
+
+---
+
 ## Notifications
 
 MEDIARR has a server-side notification dispatcher and can send selected events to multiple targets.
@@ -2751,6 +2775,7 @@ MEDIARR/
 ├── arr-maintenance.js           # Radarr/Sonarr/Lidarr: zipped backups (built-in ZIP writer), defragmenting via Housekeeping
 ├── kept-movies.js               # movies a cleanup took off Radarr's list: still shown as added, listed and playable
 ├── download-guard.js            # Download guard: checks Radarr/Sonarr downloads in SABnzbd, removes bad ones
+├── netflix-titles.js            # New on Netflix: Netflix's release list, matched and added to Radarr/Sonarr
 ├── watch-history.js             # Watch history: plays from Plex, MEDIARR's player and direct links, with stream type, IP and device
 ├── link-convert.js              # Converted direct links: MP4/WebM/MKV conversions, cached, streamed while converting
 ├── plex-maintenance.js          # Plex maintenance: database fragmentation (read-only), optimize, cleanups, performance settings

@@ -291,6 +291,7 @@ function readConfig () {
       libraryCache: Object.assign({}, DEFAULT_CONFIG.libraryCache, c.libraryCache),
       plexBlock: Object.assign({}, DEFAULT_CONFIG.plexBlock, c.plexBlock),
       rss: Object.assign({}, DEFAULT_CONFIG.rss, c.rss),
+      netflix: Object.assign({}, c.netflix),
       shell: Object.assign({}, DEFAULT_CONFIG.shell, c.shell),
       dockerControl: Object.assign({}, DEFAULT_CONFIG.dockerControl, c.dockerControl),
       update: Object.assign({}, DEFAULT_CONFIG.update, c.update),
@@ -955,7 +956,7 @@ function notifyArrDownload (svc, eventType, body, item) {
     album: svc === 'lidarr' ? (body.album || (Array.isArray(body.albums) && body.albums.length === 1 ? body.albums[0] : null)) : null,
     quality: fi.quality, size: fi.size };
   if (prior) {
-    const who = prior.username && prior.username !== 'RSS' ? (' by ' + prior.username) : (prior.username === 'RSS' ? ' from RSS automation' : '');
+    const who = prior.username === 'Netflix' ? ' from Netflix’s release list' : prior.username && prior.username !== 'RSS' ? (' by ' + prior.username) : (prior.username === 'RSS' ? ' from RSS automation' : '');
     notify('pastDownloaded', '⬇ ' + label,
       (upgraded ? 'Upgrade downloaded for a previously added ' : 'Downloaded a previously added ') +
       (svc === 'radarr' ? 'movie' : svc === 'lidarr' ? 'music item' : 'TV item') + who + '.', 'good', media);
@@ -1427,7 +1428,7 @@ async function downloadActivitySnapshot (me, historyLimit) {
    Everything that isn't regenerable gets snapshotted: settings, users, favorites,
    activity, RSS state, blocklist. Caches are deliberately excluded. */
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-const BACKUP_FILES = ['config.json', 'users.json', 'favorites.json', 'adds.json', 'kept-movies.json', 'rss.json', 'blocked.json', 'autoadd.json', 'watch-progress.json', 'v2-state.json', 'music.json'];
+const BACKUP_FILES = ['config.json', 'users.json', 'favorites.json', 'adds.json', 'kept-movies.json', 'rss.json', 'netflix.json', 'blocked.json', 'autoadd.json', 'watch-progress.json', 'v2-state.json', 'music.json'];
 /* Since 2.2 these four live in mediarr.db. Backups still store them under their old
    file names and formats, so 2.2 restores older backups, and older versions can
    still read a 2.2 backup. */
@@ -1537,7 +1538,7 @@ function restoreBackup (data, opts) {
   }
   // drop every cache so nothing stale survives the restore
   _cfgCache = null; _cfgMtime = 0; _usrCache = null; _usrMtime = 0; _recentAdds = null; _v2State = null;
-  libCache = null; rssState = null;
+  libCache = null; rssState = null; netflixTitles.reload();
   _favsCache = null; _favsMtime = 0;
   if (data.files['health.json']) { const h = store.kv.get('health', null); if (h) healthState = { services: h.services || {}, events: h.events || [] }; }
   try { sessions.clear(); } catch (e) {}      // old sessions won't match restored users
@@ -4102,6 +4103,10 @@ const arrCare = require('./arr-maintenance').createArrCare({
 });
 const downloadGuard = require('./download-guard').createDownloadGuard({
   readConfig, writeConfig, upstream, normUrl, sabCall: (...a) => sabCall(...a), dataDir: DATA_DIR, sendJSON, readBody, notify: (...a) => notify(...a), log: m => console.log('  ' + m)
+});
+const netflixTitles = require('./netflix-titles').createNetflixTitles({
+  readConfig, writeConfig, upstream, dataDir: DATA_DIR, sendJSON, readBody, notify: (...a) => notify(...a), logAdd: e => logAdd(e), logError: (...a) => logError(...a),
+  lookup: (svc, term) => arrLookup(svc, term), addToArr: (...a) => addToArr(...a), libraryIds: svc => liveLibraryIds(svc), log: m => console.log('  ' + m)
 });
 const watchHistory = require('./watch-history').createWatchHistory({
   db: store.db, readConfig, writeConfig, upstream, normUrl, sessionTech, clientIp, sendJSON, readBody, log: m => console.log('  ' + m)
@@ -7122,6 +7127,7 @@ function scheduleRss () {
   rssTimer = setTimeout(async () => { await runRssCheck(false).catch(() => {}); scheduleRss(); }, mins * 60000);
   if (rssTimer.unref) rssTimer.unref();
 }
+netflixTitles.start();
 setTimeout(() => { try { scheduleBackups(); } catch (e) {} }, 8000).unref?.();
 setTimeout(() => { const c = readConfig().rss; if (c.enabled && (c.feeds || []).length) runRssCheck(false).then(scheduleRss).catch(scheduleRss); else scheduleRss(); }, 20000).unref?.();
 
@@ -8747,6 +8753,11 @@ const server = http.createServer(async (req, res) => {
       // ---- Radarr / Sonarr / Lidarr backups and defragmenting (2.25) ----
       if (p === '/api/admin/arrcare' || p.startsWith('/api/admin/arrcare/')) {
         if ((await arrCare.handle(req, res, u, me)) !== false) return;
+        return sendJSON(res, 404, { message: 'Not found' });
+      }
+      // ---- Netflix's release list (2.34): add its titles to Radarr and Sonarr ----
+      if (p === '/api/admin/netflix' || p.startsWith('/api/admin/netflix/')) {
+        if ((await netflixTitles.handle(req, res, u, me)) !== false) return;
         return sendJSON(res, 404, { message: 'Not found' });
       }
       // ---- Download guard (2.27): bad Radarr/Sonarr downloads in SABnzbd are removed ----

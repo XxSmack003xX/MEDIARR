@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.34.0
+
+### New on Netflix
+
+- **Settings → New on Netflix**: add titles from Netflix's release list (media.netflix.com) to Radarr (films, stand-up) and Sonarr (series).
+- **Show the list** shows each title, its Netflix date and what it was matched to, with **Add** and **Skip**.
+- **Add new titles automatically** (off by default) checks on a schedule. Choose the country, days ahead and back, kinds of titles, how many to add per check, and whole shows or only new episodes.
+- Only sure matches are added on their own: the same name, and the date, year or Netflix as studio or network agrees. For names shared by several titles, you choose from the list.
+- Titles you later remove from Radarr or Sonarr aren't added again on their own.
+- Additions appear in the activity log and are sent as notifications like other adds.
+
 ## 2.33.0
 
 ### Fluxer notifications
