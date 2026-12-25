@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.35.0
+
+### Encrypted FTP server
+
+- **Settings → Encrypted FTP server**: the folder behind the Downloads button (local or WebDAV) in FTP programs such as FileZilla or WinSCP. Off until you turn it on.
+- Encryption is required (explicit FTP over TLS, TLS 1.2 or newer). Read-only, and limited to the Downloads folder.
+- People log in with their MEDIARR username and password. The login lockout, the activity log and the daily limit apply.
+- Downloads can be resumed. MEDIARR makes its own certificate, or uses yours.
+- Docker: publish ports 2121 and 2122-2141 (see the README).
+
+### Fixed
+
+- **Downloads from a local folder** now respect the daily limit, as downloads from WebDAV already did. Each download is counted once (it was counted twice), and resuming an interrupted one isn't counted again.
+
 ## 2.34.0
 
 ### New on Netflix

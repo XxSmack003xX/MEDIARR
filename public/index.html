@@ -589,6 +589,7 @@
   .rolebadge.admin{background:rgba(232,176,75,.18);color:var(--gold)} .rolebadge.user{background:rgba(53,197,240,.16);color:var(--sonarr)}
   .lim-input{width:50px;background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:5px 6px;font-family:inherit;font-size:13px;text-align:center}
   .addlog{border:1px solid var(--line);border-radius:12px;background:var(--panel);max-height:260px;overflow-y:auto}
+  .ftp-info{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.55} .ftp-info dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin:0 0 6px} .ftp-info dt{color:var(--muted)} .ftp-info dd{margin:0;overflow-wrap:anywhere;font-weight:600} .ftp-info pre{margin:6px 0;padding:9px 11px;background:var(--bg);border-radius:8px;overflow-x:auto;font-size:12px} .ftp-info p{margin:8px 0 0;color:var(--muted)}
   .nf-ck{display:inline-flex!important;gap:7px;align-items:center;cursor:pointer;margin:0!important} .nf-ck input{width:auto!important}
   .nf-bar{display:flex;gap:12px;align-items:center;margin-bottom:8px} .nf-bar select,.nf-list select{background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:9px;font-family:inherit} .nf-bar select{width:auto;padding:7px 10px;font-size:13px}
   .addlog.nf-list{max-height:460px} .nf-list .lr{align-items:center;flex-wrap:wrap}
@@ -1029,6 +1030,30 @@
           </div>
         </div>
         <div class="test-row"><button class="btn btn-ghost" data-test="webdav">Test connection</button><span class="test-status" id="webdavStatus"></span></div>
+      </div>
+
+      <div class="svc" data-svc="ftp">
+        <div class="svc-head"><span class="pill" style="background:#1f6f54;color:#fff">FTP</span><h3>Encrypted FTP server <span style="font-weight:500;color:var(--muted);font-size:12px">— the Downloads folder in FTP programs such as FileZilla or WinSCP</span></h3></div>
+        <div class="field"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="ftpEnabled" style="width:auto"> Turn on the FTP server</label>
+          <div class="small">It shows the same folder as the Downloads button, read-only: <b id="ftpSource"></b>. People log in with their MEDIARR username and password, and each file counts toward the daily limit. Unencrypted logins and transfers are refused.</div></div>
+        <div class="two">
+          <div class="field"><label>Port</label><input id="ftpPort" type="number" min="1" max="65535"></div>
+          <div class="field"><label>Transfer ports</label><div style="display:flex;gap:8px;align-items:center"><input id="ftpPasvMin" type="number" min="1" max="65535" aria-label="First transfer port"><span>–</span><input id="ftpPasvMax" type="number" min="1" max="65535" aria-label="Last transfer port"></div></div>
+        </div>
+        <div class="two">
+          <div class="field"><label>Who can log in</label><select id="ftpAccess"><option value="all">Everyone with an account</option><option value="admins">Administrators only</option></select></div>
+          <div class="field"><label>Files shown</label><select id="ftpFiles"><option value="videos">Videos only, like Downloads</option><option value="all">Every file (subtitles, artwork…)</option></select></div>
+        </div>
+        <div class="field"><label>Public address <span style="color:var(--muted);font-weight:500">(optional)</span></label><input type="text" id="ftpHost" placeholder="ftp.example.com" autocapitalize="none" spellcheck="false"><div class="small">Your domain or public IPv4 address. Needed by some programs when connecting from outside your network.</div></div>
+        <details style="margin-bottom:12px"><summary style="cursor:pointer;font-size:12.5px;color:var(--muted)">Use your own certificate</summary>
+          <div class="two" style="margin-top:10px">
+            <div class="field"><label>Certificate file</label><input type="text" id="ftpCert" placeholder="/certs/fullchain.pem" autocapitalize="none" spellcheck="false"></div>
+            <div class="field"><label>Key file</label><input type="text" id="ftpKey" placeholder="/certs/privkey.pem" autocapitalize="none" spellcheck="false"></div>
+          </div>
+          <div class="small">Paths on the server, in PEM format. Leave empty to use the certificate MEDIARR makes itself; FTP programs then ask once whether to trust it.</div>
+        </details>
+        <div class="test-row"><button class="btn btn-gold" id="ftpSave">Save</button><span class="test-status" id="ftpMsg" role="status"></span></div>
+        <div id="ftpInfo" class="ftp-info" style="display:none"></div>
       </div>
 
       <div class="svc" data-svc="appearance">
@@ -1765,6 +1790,7 @@ function openSettings(firstRun){
   loadRssSettings();
   loadNotifySettings();
   loadNetflixSettings();
+  loadFtpSettings();
   { const su=document.getElementById('sabUrl'); if(su) su.value=(config.sab&&config.sab.url)||'';
     const sk=document.getElementById('sabKey'); if(sk) sk.placeholder=(config.sab&&config.sab.hasKey)?'A key is saved — leave blank to keep it':'from SABnzbd → Config → General'; }
   { const am=document.getElementById('autoAddMins'); if(am) am.value=(config.autoAdd&&config.autoAdd.intervalMinutes!=null)?config.autoAdd.intervalMinutes:5;
@@ -6566,6 +6592,43 @@ async function previewRss(){
     pv.style.display='';
     pv.innerHTML='<b>How MEDIARR reads these releases</b><pre>'+d.preview.map(x=>esc(x.release)+'\n   → '+esc(x.parsed)).join('\n\n')+'</pre>';
   }catch(e){ out.className='test-status err'; out.textContent='✕ '+e.message; }
+}
+// ---- FTP server with TLS for the Downloads folder (2.35) ----
+const FTP_VAL={ftpPort:'port',ftpPasvMin:'pasvMin',ftpPasvMax:'pasvMax',ftpAccess:'access',ftpFiles:'files',ftpHost:'pasvHost',ftpCert:'certFile',ftpKey:'keyFile'};
+let _ftpTimer=0;
+function ftpMsg(cls,t){ const m=document.getElementById('ftpMsg'); m.className='test-status '+cls; m.textContent=t; }
+async function loadFtpSettings(){
+  document.getElementById('ftpSave').onclick=ftpSave; ftpMsg('','');
+  try{ const r=await fetch('/api/admin/ftp'); if(r.ok) ftpFill(await r.json(),true); }catch(e){}
+}
+function ftpFill(d,fields){
+  const el=id=>document.getElementById(id), c=d.settings;
+  if(fields){ el('ftpEnabled').checked=!!c.enabled; Object.keys(FTP_VAL).forEach(k=>{ el(k).value=c[FTP_VAL[k]]; }); }
+  el('ftpSource').textContent=d.configured?d.source:'not set up yet (see Downloads above)';
+  if(fields&&d.error) ftpMsg('err','✕ '+d.error);
+  const b=el('ftpInfo'), range=c.pasvMin+'-'+c.pasvMax; b.style.display=c.enabled?'':'none'; clearTimeout(_ftpTimer);
+  if(!c.enabled) return;
+  const k=d.certificate, size=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':(n/1e6).toFixed(n>=1e7?0:1)+' MB';
+  b.innerHTML=`<dl><dt>Status</dt><dd style="color:${d.listening?'var(--ok,#4ade80)':'#f4607a'}">${d.listening?'Running':'Not running'}</dd>
+    <dt>Host</dt><dd>${esc(c.pasvHost||location.hostname)}</dd><dt>Port</dt><dd>${c.port}</dd>
+    <dt>Encryption</dt><dd>Require explicit FTP over TLS</dd><dt>Transfer mode</dt><dd>Passive</dd><dt>Login</dt><dd>MEDIARR username and password</dd>
+    ${k?`<dt>Certificate</dt><dd style="font-weight:500;font-family:ui-monospace,monospace;font-size:11.5px">${k.own?'':'yours · '}SHA-256 ${esc(k.fingerprint)}</dd>`:''}</dl>
+    ${d.docker?`<div>MEDIARR runs in Docker, so these ports also have to be opened in <b>docker-compose.yml</b>. Add them under <b>ports</b>, then run <b>docker compose up -d</b>:</div><pre>      - "${c.port}:${c.port}"\n      - "${range}:${range}"</pre>`:''}
+    <p>To connect from outside your network, forward ports ${c.port} and ${range} (TCP) to this server on your router. A web proxy such as Caddy, nginx or a Cloudflare tunnel doesn’t carry FTP.</p>
+    ${d.connections.length?`<p style="color:var(--txt)"><b>Connected now</b><br>${d.connections.map(x=>esc(x.user)+' · '+esc(x.ip)+(x.file?' · '+esc(x.file):'')+(x.bytes>=1e5?' · '+size(x.bytes)+' sent':'')).join('<br>')}</p>`:''}`;
+  _ftpTimer=setTimeout(async()=>{ if(!b.offsetParent) return; try{ const r=await fetch('/api/admin/ftp'); if(r.ok) ftpFill(await r.json(),false); }catch(e){} },5000);
+}
+async function ftpSave(){
+  const el=id=>document.getElementById(id), b={enabled:el('ftpEnabled').checked}, btn=el('ftpSave');
+  Object.keys(FTP_VAL).forEach(k=>{ b[FTP_VAL[k]]=el(k).type==='number'?Number(el(k).value):el(k).value; });
+  btn.disabled=true; ftpMsg('load','Saving…');
+  try{
+    const r=await fetch('/api/admin/ftp/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}), d=await r.json();
+    if(d.settings) ftpFill(d,true);
+    if(!d.ok) throw new Error(d.message||('HTTP '+r.status));
+    ftpMsg('ok',d.listening?'✓ Saved. The FTP server is running.':'✓ Saved');
+  }catch(e){ ftpMsg('err','✕ '+e.message); }
+  finally{ btn.disabled=false; }
 }
 // ---- Netflix's release list (2.34) ----
 const NF_CK={nfEnabled:'enabled',nfMovies:'movies',nfSeries:'series',nfDocumentary:'documentary',nfReality:'reality',nfStandUp:'standUp',nfKids:'kids'};

@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.35
+
+- **Encrypted FTP server**: the folder behind the Downloads button, in FTP programs such as FileZilla or WinSCP, with MEDIARR logins. Off until you turn it on. See [Encrypted FTP server](#encrypted-ftp-server).
+
 ## MEDIARR 2.34
 
 - **New on Netflix**: add titles from Netflix's own release list ([media.netflix.com](https://media.netflix.com/en/)) to Radarr and Sonarr, one at a time or automatically. See [New on Netflix](#new-on-netflix).
@@ -282,7 +286,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.34.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.35.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -301,7 +305,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.34.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.35.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -349,6 +353,7 @@ This README is written against the **v2.34.0 source in this repository**. Featur
 - [Favorites and automation](#favorites-and-automation)
 - [RSS auto-add](#rss-auto-add)
 - [New on Netflix](#new-on-netflix)
+- [Encrypted FTP server](#encrypted-ftp-server)
 - [Notifications](#notifications)
 - [Configuration backups and restore](#configuration-backups-and-restore)
 - [Docker container controls](#docker-container-controls)
@@ -776,6 +781,7 @@ Depending on enabled features, the data directory can contain files such as:
 | `mediarr.db` (+ `-wal`, `-shm`) | SQLite database: activity/audit log, watch progress, Notification Center, error log, service-health history, Plex block log, 2.0 automation settings and login sessions |
 | `favorites.json` | Per-user favorites |
 | `rss.json` | RSS seen-state and RSS run log |
+| `ftp-cert.json` | The FTP server's own certificate and private key |
 | `netflix.json` | New on Netflix: matches, titles already added or skipped, and the run log |
 | `autoadd.json` | Resumable auto-add job state |
 | `library-cache.json` | Cached Radarr/Sonarr library index |
@@ -2129,6 +2135,43 @@ API (admins): `GET /api/admin/netflix`; `GET /api/admin/netflix/titles` (`?fresh
 
 ---
 
+## Encrypted FTP server
+
+**Settings → Encrypted FTP server** (administrators, desktop) makes the folder set under **Downloads** available to FTP programs. It works with both kinds of Downloads source, a local folder or a WebDAV server (files then stream through MEDIARR). It's off by default and needs no extra software.
+
+| In your FTP program | |
+|---|---|
+| Protocol / encryption | FTP, **Require explicit FTP over TLS** (not SFTP, which is a different protocol) |
+| Host and port | your server, port **2121** |
+| Transfer mode | Passive |
+| Login | MEDIARR username and password |
+
+**Docker.** Publish the ports in `docker-compose.yml`, then run `docker compose up -d`. One-click updates keep them.
+
+```yaml
+    ports:
+      - "7575:7575"
+      - "2121:2121"
+      - "2122-2141:2122-2141"
+```
+
+**From outside your network**, forward the same ports (TCP) to the server on your router, and fill in **Public address** if a program can log in but not list folders. FTP doesn't pass through a web proxy such as Caddy, nginx or a Cloudflare tunnel.
+
+**What it allows**
+
+- **Read-only**: nothing can be uploaded, renamed or deleted.
+- Only the Downloads folder and what's below it. Hidden files aren't served, and by default only videos are, as in Downloads; **Every file** adds subtitles and artwork.
+- Logins and transfers without encryption are refused, and so is anything older than TLS 1.2.
+- Everyone with an approved account can log in, or administrators only. Accounts made with Plex need a MEDIARR password first. Changing a password or removing an account ends its open sessions.
+- Five wrong passwords lock the account and address for a while, shared with the website's login.
+- Downloads appear in the activity log and count toward the daily limit; resuming a file, or fetching it in parts, counts once.
+
+**Certificate.** MEDIARR makes its own the first time, so FTP programs ask once whether to trust it: compare the SHA-256 fingerprint with the one in Settings. To use your own, give the paths of a PEM certificate (with its chain) and key; a renewed file is picked up by itself.
+
+API (admins): `GET /api/admin/ftp`; `POST /api/admin/ftp/settings` (`{enabled, port, pasvMin, pasvMax, pasvHost, access, files, certFile, keyFile}`), `/certificate` (makes a new one).
+
+---
+
 ## Notifications
 
 MEDIARR has a server-side notification dispatcher and can send selected events to multiple targets.
@@ -2776,6 +2819,7 @@ MEDIARR/
 ├── kept-movies.js               # movies a cleanup took off Radarr's list: still shown as added, listed and playable
 ├── download-guard.js            # Download guard: checks Radarr/Sonarr downloads in SABnzbd, removes bad ones
 ├── netflix-titles.js            # New on Netflix: Netflix's release list, matched and added to Radarr/Sonarr
+├── ftp-server.js                # Encrypted FTP server (FTPS) for the Downloads folder
 ├── watch-history.js             # Watch history: plays from Plex, MEDIARR's player and direct links, with stream type, IP and device
 ├── link-convert.js              # Converted direct links: MP4/WebM/MKV conversions, cached, streamed while converting
 ├── plex-maintenance.js          # Plex maintenance: database fragmentation (read-only), optimize, cleanups, performance settings

@@ -292,6 +292,7 @@ function readConfig () {
       plexBlock: Object.assign({}, DEFAULT_CONFIG.plexBlock, c.plexBlock),
       rss: Object.assign({}, DEFAULT_CONFIG.rss, c.rss),
       netflix: Object.assign({}, c.netflix),
+      ftp: Object.assign({}, c.ftp),
       shell: Object.assign({}, DEFAULT_CONFIG.shell, c.shell),
       dockerControl: Object.assign({}, DEFAULT_CONFIG.dockerControl, c.dockerControl),
       update: Object.assign({}, DEFAULT_CONFIG.update, c.update),
@@ -1538,7 +1539,7 @@ function restoreBackup (data, opts) {
   }
   // drop every cache so nothing stale survives the restore
   _cfgCache = null; _cfgMtime = 0; _usrCache = null; _usrMtime = 0; _recentAdds = null; _v2State = null;
-  libCache = null; rssState = null; netflixTitles.reload();
+  libCache = null; rssState = null; netflixTitles.reload(); ftpServer.start();
   _favsCache = null; _favsMtime = 0;
   if (data.files['health.json']) { const h = store.kv.get('health', null); if (h) healthState = { services: h.services || {}, events: h.events || [] }; }
   try { sessions.clear(); } catch (e) {}      // old sessions won't match restored users
@@ -3109,7 +3110,8 @@ function parsePropfind (xml) {
     const name = decoded.replace(/\/+$/, '').split('/').pop() || '';
     const lenM = b.match(/<(?:\w+:)?getcontentlength[^>]*>(\d+)<\/(?:\w+:)?getcontentlength>/i);
     const ctM  = b.match(/<(?:\w+:)?getcontenttype[^>]*>([\s\S]*?)<\/(?:\w+:)?getcontenttype>/i);
-    out.push({ name, isDir, path: decoded.replace(/\/+$/, ''), size: lenM ? Number(lenM[1]) : 0, ctype: ctM ? xmlText(ctM[1]).trim() : '' });
+    const modM = b.match(/<(?:\w+:)?getlastmodified[^>]*>([\s\S]*?)<\/(?:\w+:)?getlastmodified>/i);
+    out.push({ name, isDir, path: decoded.replace(/\/+$/, ''), size: lenM ? Number(lenM[1]) : 0, ctype: ctM ? xmlText(ctM[1]).trim() : '', mtime: modM ? (Date.parse(xmlText(modM[1]).trim()) || 0) : 0 });
   }
   return out;
 }
@@ -3123,44 +3125,53 @@ function xmlText (s) {
     try { return String.fromCodePoint(n); } catch (_) { return m; }
   });
 }
-async function webdavList (rel, res, me) {
-  if (isLocalSource()) return localList(rel, res, me);
+// Everything in a WebDAV folder, unfiltered: [{ name, isDir, size, ctype, mtime }]. Used by the Downloads page and the FTP server.
+async function webdavEntries (rel) {
   const cfg = readConfig().webdav;
-  if (!cfg.url || !cfg.username) return sendJSON(res, 400, { message: 'WebDAV is not configured yet' });
+  if (!cfg.url || !cfg.username) throw new Error('WebDAV is not configured yet');
   let target = webdavTarget(cfg, rel);
   if (!target.endsWith('/')) target += '/';
-  try {
-    let up;
-    // some servers answer a folder request with a redirect (to their own spelling of the
-    // address, or to add a slash): follow it on the same server
-    for (let hop = 0; hop < 4; hop++) {
+  let up;
+  // some servers answer a folder request with a redirect (to their own spelling of the
+  // address, or to add a slash): follow it on the same server
+  for (let hop = 0; hop < 4; hop++) {
+    try {
       up = await upstream(target, {
         method: 'PROPFIND',
         headers: { Authorization: webdavAuthHeader(cfg), Depth: '1', 'Content-Type': 'application/xml', Accept: 'application/xml' }
       });
-      if ([301, 302, 307, 308].includes(up.status) && up.headers.location) {
-        const next = new URL(up.headers.location, target);
-        if (next.origin !== new URL(target).origin) return sendJSON(res, 502, { message: 'The WebDAV server redirected this folder to another server (' + next.origin + '). Use that address in Settings.' });
-        target = next.toString(); continue;
-      }
-      break;
+    } catch (e) { throw new Error('Could not reach WebDAV: ' + e.message); }
+    if ([301, 302, 307, 308].includes(up.status) && up.headers.location) {
+      const next = new URL(up.headers.location, target);
+      if (next.origin !== new URL(target).origin) throw new Error('The WebDAV server redirected this folder to another server (' + next.origin + '). Use that address in Settings.');
+      target = next.toString(); continue;
     }
-    if (up.status === 401) return sendJSON(res, 502, { message: 'WebDAV unauthorized — check username/password' });
-    if (up.status === 404) return sendJSON(res, 502, { message: 'Folder not found on the WebDAV server' });
-    if (up.status >= 300)  return sendJSON(res, 502, { message: 'WebDAV returned HTTP ' + up.status });
-    const xml = up.body.toString('utf8');
-    let entries = parsePropfind(xml);
-    if (!entries.length) {
-      logError('downloads', 'WebDAV listing could not be read', 'HTTP ' + up.status + ' ' + String(up.headers['content-type'] || '') + ' ' + xml.slice(0, 200));
-      return sendJSON(res, 502, { message: 'The WebDAV server answered (HTTP ' + up.status + '), but not with a folder listing MEDIARR can read. Check the WebDAV address in Settings.' });
-    }
-    // drop the folder itself (the depth-0 self entry): match it by path, fall back to the old name rule
-    let selfPath = ''; try { selfPath = decodeURIComponent(new URL(target).pathname).replace(/\/+$/, ''); } catch (_) {}
-    const reqSegs = safeSegments(readConfig().webdav.folder).concat(safeSegments(rel));
-    const selfName = reqSegs.length ? reqSegs[reqSegs.length - 1] : '';
-    let selfIdx = entries.findIndex(e => selfPath && e.path === selfPath);
-    if (selfIdx < 0) selfIdx = entries.findIndex(e => e.isDir && (e.name === selfName || e.name === ''));
-    if (selfIdx >= 0) entries.splice(selfIdx, 1);
+    break;
+  }
+  if (up.status === 401) throw new Error('WebDAV unauthorized — check username/password');
+  if (up.status === 404) throw new Error('Folder not found on the WebDAV server');
+  if (up.status >= 300)  throw new Error('WebDAV returned HTTP ' + up.status);
+  const xml = up.body.toString('utf8');
+  const entries = parsePropfind(xml);
+  if (!entries.length) {
+    logError('downloads', 'WebDAV listing could not be read', 'HTTP ' + up.status + ' ' + String(up.headers['content-type'] || '') + ' ' + xml.slice(0, 200));
+    throw new Error('The WebDAV server answered (HTTP ' + up.status + '), but not with a folder listing MEDIARR can read. Check the WebDAV address in Settings.');
+  }
+  // drop the folder itself (the depth-0 self entry): match it by path, fall back to the old name rule
+  let selfPath = ''; try { selfPath = decodeURIComponent(new URL(target).pathname).replace(/\/+$/, ''); } catch (_) {}
+  const reqSegs = safeSegments(cfg.folder).concat(safeSegments(rel));
+  const selfName = reqSegs.length ? reqSegs[reqSegs.length - 1] : '';
+  let selfIdx = entries.findIndex(e => selfPath && e.path === selfPath);
+  if (selfIdx < 0) selfIdx = entries.findIndex(e => e.isDir && (e.name === selfName || e.name === ''));
+  if (selfIdx >= 0) entries.splice(selfIdx, 1);
+  return entries;
+}
+async function webdavList (rel, res, me) {
+  if (isLocalSource()) return localList(rel, res, me);
+  const cfg = readConfig().webdav;
+  if (!cfg.url || !cfg.username) return sendJSON(res, 400, { message: 'WebDAV is not configured yet' });
+  try {
+    const entries = await webdavEntries(rel);
     const folders = entries.filter(e => e.isDir).map(e => ({ name: e.name }));
     const isVideo = e => VIDEO_EXT.includes((e.name.split('.').pop() || '').toLowerCase()) || /^video\//i.test(e.ctype);
     const files = entries.filter(e => !e.isDir && isVideo(e)).map(e => ({ name: e.name, size: e.size }));
@@ -3169,19 +3180,67 @@ async function webdavList (rel, res, me) {
     files.sort((a, b) => a.name.localeCompare(b.name));
     return sendJSON(res, 200, { path: safeSegments(rel).join('/'), folders, files, hidden: hiddenSummary(hidden, me && me.role === 'admin'), source: 'webdav' });
   } catch (e) {
-    return sendJSON(res, 502, { message: 'Could not reach WebDAV: ' + e.message });
+    return sendJSON(res, 502, { message: e.message });
   }
 }
-// stream a file from WebDAV to the browser as a download
+// Open a WebDAV file for reading from a byte position; resolves to a readable stream.
+function webdavOpen (rel, start) {
+  const cfg = readConfig().webdav;
+  return new Promise((resolve, reject) => {
+    const go = (u, hops) => {
+      const headers = { Authorization: webdavAuthHeader(cfg) };
+      if (start > 0) headers.Range = 'bytes=' + start + '-';
+      const rq = (u.protocol === 'https:' ? https : http).request(u, { method: 'GET', headers, timeout: 30000 }, up => {
+        if ([301, 302, 303, 307, 308].includes(up.statusCode) && up.headers.location && hops < 3) {
+          up.resume();
+          let next; try { next = new URL(up.headers.location, u); } catch (_) { next = null; }
+          if (next && next.origin === u.origin) return go(next, hops + 1);
+        }
+        if (up.statusCode !== 200 && up.statusCode !== 206) { up.resume(); return reject(new Error('WebDAV returned HTTP ' + up.statusCode)); }
+        if (!(start > 0) || up.statusCode === 206) return resolve(up);
+        // the server ignored the position: read past it
+        let skip = start;
+        const cut = new (require('stream').Transform)({ transform (chunk, _enc, cb) {
+          if (skip >= chunk.length) { skip -= chunk.length; return cb(); }
+          const out = skip ? chunk.subarray(skip) : chunk; skip = 0; cb(null, out);
+        } });
+        up.on('error', e => cut.destroy(e)); cut.on('close', () => up.destroy());
+        resolve(up.pipe(cut));
+      });
+      rq.on('timeout', () => rq.destroy(new Error('Connection timed out')));
+      rq.on('error', reject);
+      rq.end();
+    };
+    try { go(new URL(webdavTarget(cfg, rel)), 0); } catch (e) { reject(e); }
+  });
+}
+// Per-user daily limit (admins / dailyLimit 0 are unlimited). Answers the request and returns true when it's used up.
+function downloadLimitReached (user, res) {
+  if (!user || user.role === 'admin' || !(user.dailyLimit > 0)) return false;
+  const used = addsTodayCount(user.username);
+  if (used < user.dailyLimit) return false;
+  res.writeHead(429, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ message: `Daily limit reached (${used}/${user.dailyLimit}). Ask an admin to raise it or try again tomorrow.` }));
+  return true;
+}
+const countedDownloads = new Map();    // user|file -> when it was counted: continuing an interrupted download is free
+// stream a file from WebDAV (or the local folder) to the browser as a download
 function webdavDownload (rel, res, user, isHead, req) {
   if (isLocalSource()) {
     const f = localTarget(rel);
     if (!f) { res.writeHead(400); return res.end('Bad path'); }
-    if (user) {
-      try {
-        const st = fs.statSync(f);
-        logAdd({ ts: Date.now(), username: user.username, role: user.role, service: 'webdav', type: 'download', title: path.basename(f), year: '', ip: clientIp(req) });
-      } catch (e) {}
+    let isFile = false; try { isFile = fs.statSync(f).isFile(); } catch (e) {}
+    if (user && isFile) {
+      const key = user.username + '|' + f, seen = countedDownloads.get(key);
+      const more = /^bytes=0*[1-9]/.test(String(req.headers.range || '')) && seen && Date.now() - seen < 12 * 3600000;
+      if (!more) {
+        if (downloadLimitReached(user, res)) return;
+        if (!isHead) {                 // the button asks with HEAD first: only the download itself counts
+          countedDownloads.set(key, Date.now());
+          if (countedDownloads.size > 5000) for (const [k, t] of countedDownloads) if (Date.now() - t > 12 * 3600000) countedDownloads.delete(k);
+          logAdd({ ts: Date.now(), username: user.username, role: user.role, service: 'webdav', type: 'download', title: path.basename(f), year: '', ip: clientIp(req) });
+        }
+      }
     }
     return localSendFile(rel, req, res, true);
   }
@@ -3189,11 +3248,7 @@ function webdavDownload (rel, res, user, isHead, req) {
   if (!cfg.url || !cfg.username) { res.writeHead(400); return res.end('WebDAV is not configured'); }
   const segs = safeSegments(rel);
   if (!segs.length) { res.writeHead(400); return res.end('No file specified'); }
-  // enforce per-user daily limit (admins / dailyLimit 0 are unlimited)
-  if (user && user.role !== 'admin' && user.dailyLimit > 0) {
-    const used = addsTodayCount(user.username);
-    if (used >= user.dailyLimit) { res.writeHead(429, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ message: `Daily limit reached (${used}/${user.dailyLimit}). Ask an admin to raise it or try again tomorrow.` })); }
-  }
+  if (downloadLimitReached(user, res)) return;
   const filename = segs[segs.length - 1];
   if (isHead) { res.writeHead(200); return res.end(); }   // preflight: quota ok
   const mode = wmode(cfg.mode);
@@ -4103,6 +4158,13 @@ const arrCare = require('./arr-maintenance').createArrCare({
 });
 const downloadGuard = require('./download-guard').createDownloadGuard({
   readConfig, writeConfig, upstream, normUrl, sabCall: (...a) => sabCall(...a), dataDir: DATA_DIR, sendJSON, readBody, notify: (...a) => notify(...a), log: m => console.log('  ' + m)
+});
+const ftpServer = require('./ftp-server').createFtpServer({
+  readConfig, writeConfig, dataDir: DATA_DIR, sendJSON, readBody, host: HOST, webPort: Number(PORT) || 7575, videoExt: VIDEO_EXT,
+  localRoot: () => localTarget(''), isLocal: isLocalSource, webdavEntries, webdavOpen,
+  findUser: name => findUser(name), userApproved: u => userApproved(u), verifyPassword: (...a) => verifyPassword(...a),
+  loginBlocked, loginFailed, loginSucceeded, addsTodayCount: n => addsTodayCount(n), markActivity: (...a) => markMediaActivity(...a),
+  logAdd: e => logAdd(e), logError: (...a) => logError(...a), notify: (...a) => notify(...a), log: m => console.log('  ' + m)
 });
 const netflixTitles = require('./netflix-titles').createNetflixTitles({
   readConfig, writeConfig, upstream, dataDir: DATA_DIR, sendJSON, readBody, notify: (...a) => notify(...a), logAdd: e => logAdd(e), logError: (...a) => logError(...a),
@@ -7128,6 +7190,7 @@ function scheduleRss () {
   if (rssTimer.unref) rssTimer.unref();
 }
 netflixTitles.start();
+ftpServer.start();
 setTimeout(() => { try { scheduleBackups(); } catch (e) {} }, 8000).unref?.();
 setTimeout(() => { const c = readConfig().rss; if (c.enabled && (c.feeds || []).length) runRssCheck(false).then(scheduleRss).catch(scheduleRss); else scheduleRss(); }, 20000).unref?.();
 
@@ -8753,6 +8816,11 @@ const server = http.createServer(async (req, res) => {
       // ---- Radarr / Sonarr / Lidarr backups and defragmenting (2.25) ----
       if (p === '/api/admin/arrcare' || p.startsWith('/api/admin/arrcare/')) {
         if ((await arrCare.handle(req, res, u, me)) !== false) return;
+        return sendJSON(res, 404, { message: 'Not found' });
+      }
+      // ---- FTP server with TLS for the Downloads folder (2.35) ----
+      if (p === '/api/admin/ftp' || p.startsWith('/api/admin/ftp/')) {
+        if ((await ftpServer.handle(req, res, u, me)) !== false) return;
         return sendJSON(res, 404, { message: 'Not found' });
       }
       // ---- Netflix's release list (2.34): add its titles to Radarr and Sonarr ----
