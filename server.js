@@ -3214,16 +3214,33 @@ function webdavOpen (rel, start) {
     try { go(new URL(webdavTarget(cfg, rel)), 0); } catch (e) { reject(e); }
   });
 }
-// stream a file from WebDAV to the browser as a download
+// Per-user daily limit (admins / dailyLimit 0 are unlimited). Answers the request and returns true when it's used up.
+function downloadLimitReached (user, res) {
+  if (!user || user.role === 'admin' || !(user.dailyLimit > 0)) return false;
+  const used = addsTodayCount(user.username);
+  if (used < user.dailyLimit) return false;
+  res.writeHead(429, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ message: `Daily limit reached (${used}/${user.dailyLimit}). Ask an admin to raise it or try again tomorrow.` }));
+  return true;
+}
+const countedDownloads = new Map();    // user|file -> when it was counted: continuing an interrupted download is free
+// stream a file from WebDAV (or the local folder) to the browser as a download
 function webdavDownload (rel, res, user, isHead, req) {
   if (isLocalSource()) {
     const f = localTarget(rel);
     if (!f) { res.writeHead(400); return res.end('Bad path'); }
-    if (user) {
-      try {
-        const st = fs.statSync(f);
-        logAdd({ ts: Date.now(), username: user.username, role: user.role, service: 'webdav', type: 'download', title: path.basename(f), year: '', ip: clientIp(req) });
-      } catch (e) {}
+    let isFile = false; try { isFile = fs.statSync(f).isFile(); } catch (e) {}
+    if (user && isFile) {
+      const key = user.username + '|' + f, seen = countedDownloads.get(key);
+      const more = /^bytes=0*[1-9]/.test(String(req.headers.range || '')) && seen && Date.now() - seen < 12 * 3600000;
+      if (!more) {
+        if (downloadLimitReached(user, res)) return;
+        if (!isHead) {                 // the button asks with HEAD first: only the download itself counts
+          countedDownloads.set(key, Date.now());
+          if (countedDownloads.size > 5000) for (const [k, t] of countedDownloads) if (Date.now() - t > 12 * 3600000) countedDownloads.delete(k);
+          logAdd({ ts: Date.now(), username: user.username, role: user.role, service: 'webdav', type: 'download', title: path.basename(f), year: '', ip: clientIp(req) });
+        }
+      }
     }
     return localSendFile(rel, req, res, true);
   }
@@ -3231,11 +3248,7 @@ function webdavDownload (rel, res, user, isHead, req) {
   if (!cfg.url || !cfg.username) { res.writeHead(400); return res.end('WebDAV is not configured'); }
   const segs = safeSegments(rel);
   if (!segs.length) { res.writeHead(400); return res.end('No file specified'); }
-  // enforce per-user daily limit (admins / dailyLimit 0 are unlimited)
-  if (user && user.role !== 'admin' && user.dailyLimit > 0) {
-    const used = addsTodayCount(user.username);
-    if (used >= user.dailyLimit) { res.writeHead(429, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ message: `Daily limit reached (${used}/${user.dailyLimit}). Ask an admin to raise it or try again tomorrow.` })); }
-  }
+  if (downloadLimitReached(user, res)) return;
   const filename = segs[segs.length - 1];
   if (isHead) { res.writeHead(200); return res.end(); }   // preflight: quota ok
   const mode = wmode(cfg.mode);

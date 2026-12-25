@@ -10,6 +10,10 @@
 - Downloads can be resumed. MEDIARR makes its own certificate, or uses yours.
 - Docker: publish ports 2121 and 2122-2141 (see the README).
 
+### Fixed
+
+- **Downloads from a local folder** now respect the daily limit, as downloads from WebDAV already did. Each download is counted once (it was counted twice), and resuming an interrupted one isn't counted again.
+
 ## 2.34.0
 
 ### New on Netflix
