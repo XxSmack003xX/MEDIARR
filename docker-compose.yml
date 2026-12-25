@@ -8,6 +8,9 @@ services:
     # pid: host
     ports:
       - "7575:7575"
+      # Encrypted FTP server (Settings → Encrypted FTP server): uncomment both lines to use it.
+      # - "2121:2121"
+      # - "2122-2141:2122-2141"
     environment:
       PORT: 7575
       HOST: 0.0.0.0
