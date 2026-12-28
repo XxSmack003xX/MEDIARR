@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.37
+
+- **Your own tags in Clean up finished movies**: besides WEB, BluRay and Remux, add tags such as HDTV, DVD or 2160p to choose which movies count as finished. See [Clean up finished movies](#clean-up-finished-movies).
+
 ## MEDIARR 2.36
 
 - **Indexers**: see the indexers of Radarr, Sonarr and Lidarr in one place, and add, change, turn on or off, test and remove them. See [Indexers](#indexers).
@@ -290,7 +294,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.36.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.37.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -309,7 +313,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.36.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.37.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -2025,7 +2029,14 @@ Start the app again afterwards. MEDIARR needs **write** access to the data folde
 
 ### Clean up finished movies
 
-**Clean up finished movies** (in this window, when Radarr is connected) takes movies off Radarr's list once their file is a finished copy, so Radarr stops watching them. **The files stay on disk**, so Plex keeps them. Which files count is up to you: **WEB** (WEB-DL, WEBRip), **BluRay** (Blu-ray encodes and BR-DISK) and **Remux**, all ticked to start. Everything else is kept so Radarr keeps looking for a better copy: CAM, TELESYNC, TELECINE and workprints, screeners, DVD, HDTV, unknown sources, and movies with no file yet. The kind of file comes from the quality Radarr recorded for it (its source and modifier).
+**Clean up finished movies** (in this window, when Radarr is connected) takes movies off Radarr's list once their file is a finished copy, so Radarr stops watching them. **The files stay on disk**, so Plex keeps them. Which files count is up to you: **WEB** (WEB-DL, WEBRip), **BluRay** (Blu-ray encodes and BR-DISK) and **Remux**, all ticked to start. Everything else is kept (unless one of your own tags matches it) so Radarr keeps looking for a better copy: CAM, TELESYNC, TELECINE and workprints, screeners, DVD, HDTV, unknown sources, and movies with no file yet. The kind of file comes from the quality Radarr recorded for it (its source and modifier).
+
+**Your own tags**: type one in **Add a tag** next to the three kinds (several at once with commas). A movie counts as finished if it matches **any** ticked choice; untick WEB, BluRay and Remux to use only your tags. A tag matches when it's:
+
+- a whole word, or words, in the file's quality, resolution, release name, edition or release group: `HDTV`, `DVD`, `2160p` or `4K`, `x265`, `French`. Capitals, dots and dashes don't matter, and the movie's own title doesn't count; or
+- a tag the movie has in Radarr.
+
+CAM, TS, TC and screener copies are always kept, whatever tags you add, also when only the file name says so (`…1080p.HDCAM…`), and so are movies without a file. Tags are saved; untick one to pause it, or remove it with ×. The list shows which tag each movie matched. They work the same with Radarr stopped.
 
 1. Press **Find movies**. MEDIARR reads Radarr's movies and lists the ones that can go (title, quality, size), with a count of what's kept and why.
 2. Untick any you want to keep, then **Remove N movies from Radarr**, and confirm.
@@ -2044,7 +2055,7 @@ Just before removing, MEDIARR checks every picked movie again and leaves out any
 - Admins get **Add back to Radarr** there: it goes back into its own folder, so Radarr finds the file. A movie that's in Radarr again (added back here, by hand in Radarr, or by a list) is no longer kept: Radarr has it.
 - The cleanup card lists them under **Kept by MEDIARR**, with **Forget** for one whose file is gone. `kept-movies.json` is included in MEDIARR's own backups.
 
-API (admins): `GET /api/admin/arrcare`; `POST /api/admin/arrcare/cleanup/preview` (`{types:{web,bluray,remux}}`), `POST /api/admin/arrcare/cleanup` (`{ids, types, backupFirst, exclusion}`), `GET /api/admin/arrcare/kept`, `POST /api/admin/arrcare/kept/forget` (`{tmdbIds}`); `POST /api/admin/arrcare/backup` (`{apps}` optional), `/defrag` (`{app, backupFirst}`), `/measure`, `/integrity`, `/settings`; `GET|DELETE /api/admin/arrcare/backups/<name>`.
+API (admins): `GET /api/admin/arrcare`; `POST /api/admin/arrcare/cleanup/preview` (`{types:{web,bluray,remux}, tags:[…]}`), `POST /api/admin/arrcare/cleanup` (`{ids, types, tags, backupFirst, exclusion}`), `GET /api/admin/arrcare/kept`, `POST /api/admin/arrcare/kept/forget` (`{tmdbIds}`); `POST /api/admin/arrcare/backup` (`{apps}` optional), `/defrag` (`{app, backupFirst}`), `/measure`, `/integrity`, `/settings`; `GET|DELETE /api/admin/arrcare/backups/<name>`.
 
 ## Download guard
 

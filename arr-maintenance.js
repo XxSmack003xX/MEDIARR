@@ -28,7 +28,7 @@ const APPS = {
   lidarr: { label: 'Lidarr', api: '/api/v1', db: 'lidarr.db' }
 };
 const DEFAULTS = { schedule: 'off', keep: 10, copyTo: '', removeFromApps: false, backupBeforeDefrag: true, folders: { radarr: '', sonarr: '', lidarr: '' },
-  cleanup: { types: { web: true, bluray: true, remux: true }, backupFirst: true, exclusion: true } };   // finished-movies cleanup (2.30)
+  cleanup: { types: { web: true, bluray: true, remux: true }, tags: [], backupFirst: true, exclusion: true } };   // finished-movies cleanup (2.30)
 
 /* What kind of copy a Radarr movie file is, from its quality (source + modifier, or the name if those are missing).
    web, bluray and remux are "finished"; everything else (cam, screener, dvd, tv, unknown) is kept. */
@@ -81,6 +81,54 @@ function movieFromDb (r) {
       quality: radarrQuality((parseJson(r.fQuality) || {}).quality && typeof parseJson(r.fQuality).quality === 'object' ? parseJson(r.fQuality).quality.id : (parseJson(r.fQuality) || {}).quality),
       releaseGroup: r.fReleaseGroup || '', edition: r.fEdition || '', sceneName: r.fSceneName || '',
       languages: Array.isArray(langs) ? langs.map(l => typeof l === 'number' ? { id: l, name: l === 1 ? 'English' : String(l) } : l) : [], mediaInfo: mediaInfoFromDb(r.fMediaInfo) } };
+}
+/* Your own tags for the cleanup (2.37): a file also counts as finished when a tag is a word (or words) in its quality,
+   release name, edition or group, or is one of the movie's tags in Radarr. The movie's title doesn't count, and an
+   early copy (CAM, TS, TC, screener…) never matches, also when only its name says so.
+   Self-contained: its source is also put into the worker that reads radarr.db. */
+function tagMatcher (tags) {
+  const words = s => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const early = new Set('cam hdcam camrip hdcamrip ts hdts tsrip hdtsrip telesync hdtelesync tc hdtc hdtcrip telecine hdtelecine scr dvdscr bdscr bluscr webscr hdscr screener dvdscreener bdscreener webscreener workprint wp predvd predvdrip pdvd'.split(' '));
+  const want = (tags || []).map(t => ({ name: t, key: words(t).join('') })).filter(t => t.key);
+  // "WEB-DL", "WEB DL" and "WEBDL" are the same; "264" isn't in "x264"
+  const has = (list, key) => {
+    for (let i = 0; i < list.length; i++) { let s = ''; for (let j = i; j < list.length && s.length < key.length; j++) s += list[j]; if (s === key) return true; }
+    return false;
+  };
+  const match = f => {
+    if (!want.length || !f || ['none', 'cam', 'screener'].includes(f.kind)) return '';
+    const title = words(f.title), lists = [];
+    for (const n of f.names || []) {
+      let w = words(String(n || '').split(/[\\/]/).pop().replace(/\.(mkv|mp4|avi|ts|m2ts|m4v|wmv|mov|iso|webm|mpe?g|img|vob|flv|divx)$/i, ''));
+      if (title.length && title.every((t, i) => w[i] === t)) w = w.slice(title.length);
+      if (w.some(x => early.has(x))) return '';
+      lists.push(w);
+    }
+    const r = Number(f.resolution) || 0;
+    lists.push(words(f.quality), words(f.edition), words(f.group), r ? [r + 'p'] : [], r === 2160 ? ['4k'] : [], r === 2160 ? ['uhd'] : []);
+    const labels = (f.labels || []).map(l => words(l).join(''));
+    const t = want.find(x => labels.includes(x.key) || lists.some(l => has(l, x.key)));
+    return t ? t.name : '';
+  };
+  match.key = s => words(s).join(''); match.early = s => words(s).some(x => early.has(x));
+  return match;
+}
+const TAGS = tagMatcher([]);
+/* tags as saved: [{ name, on }]. Throws with a reason when one can't be used. */
+function checkTags (list) {
+  const out = [], seen = new Set();
+  for (const t of Array.isArray(list) ? list.slice(0, 100) : []) {
+    const name = String((t && typeof t === 'object' ? t.name : t) || '').replace(/[\s\u0000-\u001f]+/g, ' ').trim(), key = TAGS.key(name);
+    if (!name) continue;
+    if (name.length > 40) throw new Error('A tag can have at most 40 characters');
+    if (!key) throw new Error('“' + name + '” has no letters or numbers to look for');
+    if (TAGS.early(name)) throw new Error('“' + name + '” can’t be used: CAM, TS and screener copies are always kept');
+    if (['web', 'bluray', 'remux'].includes(key)) throw new Error('“' + name + '” is already one of the choices');
+    if (seen.has(key)) continue;
+    seen.add(key); out.push({ name, on: !(t && typeof t === 'object' && t.on === false) });
+    if (out.length > 30) throw new Error('Use at most 30 tags');
+  }
+  return out;
 }
 const KIND_LABEL = { web: 'WEB', bluray: 'BluRay', remux: 'Remux', cam: 'CAM / TS / TC', screener: 'Screener', dvd: 'DVD', tv: 'HDTV', unknown: 'Unknown source' };
 const TICK = 30 * 60000;
@@ -149,6 +197,7 @@ async function writeZip (file, entries) {
    it locks the file so nothing else can open it, backs it up (streamed into a ZIP), checks it, and only then
    VACUUMs and ANALYZEs it. Anything still holding the database open makes it stop before changing anything. */
 const OFFLINE_WORKER = `
+const tagMatcher = ${tagMatcher.toString()};
 const { parentPort, workerData: w } = require('worker_threads');
 const fs = require('fs'), zlib = require('zlib');
 const say = m => parentPort.postMessage(m);
@@ -238,7 +287,7 @@ function schema (db) {
   const meta = md.length && mv.includes('MovieMetadataId');
   const pick = (t, have, c) => have.includes(c) ? t + '.' + qi(c) : 'NULL';
   const src = meta ? 'md' : 'm', srcCols = meta ? md : mv;
-  const sel = ['m."Id" AS Id', pick('m', mv, 'Path') + ' AS Path', pick('m', mv, 'Added') + ' AS Added',
+  const sel = ['m."Id" AS Id', pick('m', mv, 'Path') + ' AS Path', pick('m', mv, 'Tags') + ' AS Tags', pick('m', mv, 'Added') + ' AS Added',
     ...['TmdbId', 'ImdbId', 'Title', 'SortTitle', 'Year', 'Images', 'Runtime'].map(c => pick(src, srcCols, c) + ' AS ' + c),
     ...['Id', 'RelativePath', 'Size', 'DateAdded', 'Quality', 'MediaInfo', 'ReleaseGroup', 'Edition', 'SceneName', 'Languages'].map(c => pick('f', mf, c) + ' AS f' + c)];
   const join = (meta ? ' JOIN "MovieMetadata" md ON md."Id" = m."MovieMetadataId"' : '')
@@ -246,7 +295,9 @@ function schema (db) {
   // every table that hangs off a movie by its id: those rows go with it (as Radarr does when it deletes one)
   const linked = tables.filter(t => t !== 'Movies' && cols(t).includes('MovieId'));
   const excl = ['ImportExclusions', 'ImportListExclusions'].find(t => cols(t).includes('TmdbId'));
-  return { sql: 'SELECT ' + sel.join(', ') + ' FROM "Movies" m' + join, linked, excl, exclCols: excl ? cols(excl) : [], meta };
+  const names = new Map(cols('Tags').includes('Label') ? db.prepare('SELECT "Id" AS id, "Label" AS label FROM "Tags"').all().map(t => [t.id, String(t.label || '')]) : []);
+  const labels = v => { if (!names.size || !v) return []; try { const l = JSON.parse(v); return Array.isArray(l) ? l.map(i => names.get(Number(i))).filter(Boolean) : []; } catch (_) { return []; } };
+  return { labels, sql: 'SELECT ' + sel.join(', ') + ' FROM "Movies" m' + join, linked, excl, exclCols: excl ? cols(excl) : [], meta };
 }
 const qid = q => { try { const o = JSON.parse(q || 'null'); if (!o) return null; const v = o.quality; return typeof v === 'number' ? v : v && typeof v.id === 'number' ? v.id : null; } catch (_) { return null; } };
 (async () => {
@@ -254,7 +305,7 @@ const qid = q => { try { const o = JSON.parse(q || 'null'); if (!o) return null;
     const db = new DatabaseSync(w.db, { readOnly: true });
     try {
       const sc = schema(db), rows = [];
-      for (const r of db.prepare(sc.sql).iterate()) rows.push({ id: r.Id, title: r.Title || '', year: r.Year || 0, tmdbId: r.TmdbId || 0, q: r.fId ? qid(r.fQuality) : null, hasFile: !!r.fId, size: r.fSize || 0, path: r.Path || '', rel: r.fRelativePath || '' });
+      for (const r of db.prepare(sc.sql).iterate()) rows.push({ id: r.Id, title: r.Title || '', year: r.Year || 0, tmdbId: r.TmdbId || 0, q: r.fId ? qid(r.fQuality) : null, hasFile: !!r.fId, size: r.fSize || 0, path: r.Path || '', rel: r.fRelativePath || '', scene: r.fSceneName || '', group: r.fReleaseGroup || '', edition: r.fEdition || '', labels: sc.labels(r.Tags) });
       say({ done: true, result: { rows } });
     } finally { try { db.close(); } catch (_) {} }
     return;
@@ -275,9 +326,17 @@ const qid = q => { try { const o = JSON.parse(q || 'null'); if (!o) return null;
     }
     if (w.job === 'moviesRemove') {
       say({ phase: 'Reading the movies again', progress: 0.4 });
-      const sc = schema(db), want = new Set(w.ids), allowed = new Set(w.qualityIds), recs = [];
+      const sc = schema(db), want = new Set(w.ids), allowed = new Set(w.qualityIds), tagged = tagMatcher(w.tags), recs = [];
       for (const r of db.prepare(sc.sql).iterate()) {
-        if (!want.has(r.Id) || !r.fId || !allowed.has(qid(r.fQuality))) continue;   // only what still qualifies right now
+        if (!want.has(r.Id) || !r.fId) continue;
+        // only what still qualifies right now
+        const id = qid(r.fQuality);
+        if (!allowed.has(id)) {
+          const k = w.qualities[id] || w.qualities[0];
+          const t = tagged({ kind: k.kind, quality: k.name, resolution: k.resolution, title: r.Title, names: [r.fRelativePath, r.fSceneName], edition: r.fEdition, group: r.fReleaseGroup, labels: sc.labels(r.Tags) });
+          if (!t) continue;
+          r.why = t;
+        }
         recs.push(r);
       }
       if (!recs.length) { if (jm0 === 'wal') db.exec('PRAGMA journal_mode=WAL'); db.close(); open = false; say({ done: true, result: { ok: true, removed: [], before, after: before, none: true, repaired } }); return; }
@@ -510,7 +569,7 @@ function createArrCare (d) {
   }
 
   /* ---------- cleanup: take finished movies (WEB/BluRay/Remux file) off Radarr's list, files kept ---------- */
-  const cleanCfg = () => { const c = cfg().cleanup || {}; return { types: Object.assign({}, DEFAULTS.cleanup.types, c.types || {}), backupFirst: c.backupFirst !== false, exclusion: c.exclusion !== false }; };
+  const cleanCfg = () => { const c = cfg().cleanup || {}; let tags = []; try { tags = checkTags(c.tags); } catch (_) {} return { types: Object.assign({}, DEFAULTS.cleanup.types, c.types || {}), tags, backupFirst: c.backupFirst !== false, exclusion: c.exclusion !== false }; };
   async function radarrMovies () {
     const list = await api('radarr', 'GET', '/movie', null, { timeout: 180000 });
     const movies = Array.isArray(list) ? list : [];
@@ -521,16 +580,22 @@ function createArrCare (d) {
       const by = new Map((Array.isArray(files) ? files : []).map(f => [f.movieId, f]));
       for (const m of movies) if (by.has(m.id)) m.movieFile = by.get(m.id);
     }
+    // the names of the movies' tags in Radarr (not vital: without them, only quality and file names are matched)
+    if (movies.some(m => (m.tags || []).length)) {
+      let names = new Map(); try { const l = await api('radarr', 'GET', '/tag', null, { timeout: 30000 }); names = new Map((Array.isArray(l) ? l : []).map(t => [t.id, String(t.label || '')])); } catch (_) {}
+      for (const m of movies) m.tagLabels = (m.tags || []).map(i => names.get(i)).filter(Boolean);
+    }
     return movies;
   }
-  function sortMovies (movies, types) {
-    const remove = [], kept = {};
+  function sortMovies (movies, types, tags) {
+    const remove = [], kept = {}, tagged = tagMatcher(tags);
     for (const m of movies) {
       const f = m.movieFile;
       const kind = m.hasFile && f ? fileKind(f.quality) : 'none';
-      if (kind !== 'none' && types[kind]) {
-        const q = (f.quality && f.quality.quality) || {};
-        remove.push({ id: m.id, title: m.title, year: m.year || 0, tmdbId: m.tmdbId || 0, kind, label: KIND_LABEL[kind], quality: q.name || KIND_LABEL[kind], size: f.size || m.sizeOnDisk || 0, path: f.path || m.path || '' });
+      const q = (f && f.quality && f.quality.quality) || {};
+      const tag = kind === 'none' || types[kind] ? '' : tagged({ kind, quality: q.name, resolution: q.resolution, title: m.title, names: [f.relativePath || f.path, f.sceneName, f.originalFilePath], edition: f.edition, group: f.releaseGroup, labels: m.tagLabels });
+      if (kind !== 'none' && (types[kind] || tag)) {
+        remove.push({ id: m.id, title: m.title, year: m.year || 0, tmdbId: m.tmdbId || 0, kind, tag, label: tag || KIND_LABEL[kind], quality: q.name || KIND_LABEL[kind], size: f.size || m.sizeOnDisk || 0, path: f.path || m.path || '' });
       } else kept[kind] = (kept[kind] || 0) + 1;
     }
     remove.sort((a, b) => String(a.title).localeCompare(String(b.title)) || a.year - b.year);
@@ -541,6 +606,12 @@ function createArrCare (d) {
     for (const k of ['web', 'bluray', 'remux']) out[k] = t && t[k] != null ? !!t[k] : !!c[k];
     return out;
   }
+  // the tags to use: those sent along, or else the saved ones that are ticked
+  function pickTags (t) {
+    let l; try { l = Array.isArray(t) ? checkTags(t) : cleanCfg().tags; } catch (e) { e.status = 400; throw e; }
+    return l.filter(x => x.on).map(x => x.name);
+  }
+  const wantedText = (types, tags) => Object.keys(types).filter(k => types[k]).map(k => KIND_LABEL[k]).concat(tags).join(', ');
   // Radarr answering: work through it. Stopped: work on radarr.db directly (2.31)
   async function radarrUp () { try { await api('radarr', 'GET', '/system/status', null, { timeout: 6000 }); return true; } catch (_) { return false; } }
   function stoppedDb () {
@@ -551,30 +622,31 @@ function createArrCare (d) {
   // movies read from radarr.db, as the same kind of rows the Radarr list gives
   async function dbMovies (db) {
     const r = await runOffline({ job: 'moviesPreview', db }, null, 30 * 60000);
-    return r.rows.map(x => ({ id: x.id, title: x.title, year: x.year, tmdbId: x.tmdbId, hasFile: x.hasFile, path: x.path, movieFile: x.hasFile ? { quality: radarrQuality(x.q), size: x.size, path: x.path + (x.rel ? '/' + x.rel : '') } : null }));
+    return r.rows.map(x => ({ id: x.id, title: x.title, year: x.year, tmdbId: x.tmdbId, hasFile: x.hasFile, path: x.path, tagLabels: x.labels, movieFile: x.hasFile ? { relativePath: x.rel, sceneName: x.scene, releaseGroup: x.group, edition: x.edition, quality: radarrQuality(x.q), size: x.size, path: x.path + (x.rel ? '/' + x.rel : '') } : null }));
   }
   const qualityIdsFor = types => Object.keys(RADARR_QUALITY).map(Number).filter(id => types[fileKind(radarrQuality(id))]);
-  async function cleanupPreview (types) {
+  const qualityTable = () => Object.fromEntries(Object.keys(RADARR_QUALITY).map(id => { const q = radarrQuality(id); return [id, { kind: fileKind(q), name: q.quality.name, resolution: q.quality.resolution }]; }));
+  async function cleanupPreview (types, tags) {
     if (!appCfg('radarr') && !locate('radarr')) { const e = new Error('Connect Radarr in Settings first'); e.status = 400; throw e; }
-    types = pickTypes(types);
+    types = pickTypes(types); tags = pickTags(tags);
     const up = appCfg('radarr') ? await radarrUp() : false;
     const movies = up ? await radarrMovies() : await dbMovies(stoppedDb());
-    const { remove, kept } = sortMovies(movies, types);
-    return { total: movies.length, types, remove, kept, keptLabels: Object.assign({ none: 'No file yet' }, KIND_LABEL), mode: up ? 'radarr' : 'database' };
+    const { remove, kept } = sortMovies(movies, types, tags);
+    return { total: movies.length, types, tags, remove, kept, keptLabels: Object.assign({ none: 'No file yet' }, KIND_LABEL), mode: up ? 'radarr' : 'database' };
   }
   async function runCleanup (ids, opts, who) {
     if (!appCfg('radarr') && !locate('radarr')) { const e = new Error('Connect Radarr in Settings first'); e.status = 400; throw e; }
     const want = new Set((ids || []).map(Number).filter(n => n > 0));
     if (!want.size) { const e = new Error('Pick the movies to remove'); e.status = 400; throw e; }
     if (!(appCfg('radarr') && await radarrUp())) return runCleanupStopped([...want], opts, who);
-    const types = pickTypes(opts.types);
+    const types = pickTypes(opts.types), tags = pickTags(opts.tags);
     startJob('cleanup', 'Removing finished movies from Radarr', async () => {
       job.phase = 'Checking the movies again';
       // only what still qualifies right now: a movie that lost its file or got a CAM since the preview is kept
       const all = await radarrMovies(), rawById = new Map(all.map(m => [m.id, m]));
-      const { remove } = sortMovies(all, types);
+      const { remove } = sortMovies(all, types, tags);
       const go = remove.filter(m => want.has(m.id));
-      if (!go.length) throw new Error('None of those movies have a ' + Object.keys(types).filter(k => types[k]).map(k => KIND_LABEL[k]).join(', ') + ' file any more, so nothing was removed');
+      if (!go.length) throw new Error('None of those movies have a ' + wantedText(types, tags) + ' file any more, so nothing was removed');
       let packed = '';
       if (opts.backupFirst) {
         job.phase = 'Backing up Radarr first';
@@ -612,7 +684,7 @@ function createArrCare (d) {
 
   /* ---------- the same cleanup with Radarr stopped: straight on radarr.db ---------- */
   function runCleanupStopped (ids, opts, who) {
-    const db = stoppedDb(), types = pickTypes(opts.types), size = fs.statSync(db).size;
+    const db = stoppedDb(), types = pickTypes(opts.types), tags = pickTags(opts.tags), size = fs.statSync(db).size;
     const need = [[DIR, size, 'MEDIARR’s backup folder']].concat(opts.compact !== false ? [[path.dirname(db), size * 2.1, 'Radarr’s data folder'], [os.tmpdir(), size * 1.1, 'the temporary folder']] : [[path.dirname(db), size * 0.2, 'Radarr’s data folder']]);
     for (const [dir, want, label] of need) {
       const have = freeBytes(dir);
@@ -620,11 +692,11 @@ function createArrCare (d) {
     }
     startJob('cleanup', 'Removing finished movies from radarr.db (Radarr is stopped)', async () => {
       const name = backupName('_before-cleanup');
-      let r, kept = [];
+      let r, kept = [], why = [];
       try {
-        r = await runOffline({ job: 'moviesRemove', db, backup: path.join(DIR, name), name: 'radarr/' + path.basename(db), ids, qualityIds: qualityIdsFor(types), exclusion: !!opts.exclusion, compact: opts.compact !== false },
+        r = await runOffline({ job: 'moviesRemove', db, backup: path.join(DIR, name), name: 'radarr/' + path.basename(db), ids, qualityIds: qualityIdsFor(types), qualities: qualityTable(), tags, exclusion: !!opts.exclusion, compact: opts.compact !== false },
           m => { if (m.phase) job.phase = m.phase; if (m.progress != null) job.progress = m.progress; }, 4 * 3600000,
-          recs => { kept = recs.map(movieFromDb); if (d.kept) { d.kept.add(kept, who); d.kept.flush(); } });   // remembered (and saved) before anything is deleted
+          recs => { kept = recs.map(movieFromDb); why = recs.map(x => x.why || ''); if (d.kept) { d.kept.add(kept, who); d.kept.flush(); } });   // remembered (and saved) before anything is deleted
       } catch (e) {
         if (kept.length && d.kept) d.kept.remove(kept.map(m => m.tmdbId));   // nothing was deleted: forget them again
         try { if (!r && fs.existsSync(path.join(DIR, name))) fs.unlinkSync(path.join(DIR, name)); } catch (_) {}
@@ -640,11 +712,11 @@ function createArrCare (d) {
         return;
       }
       const fixedIdx = (r.repaired || []).length ? ' Repaired ' + (r.repaired.length === 1 ? 'a damaged index' : r.repaired.length + ' damaged indexes') + ' first (' + r.repaired.join(', ') + ': rebuilt from Radarr’s own data).' : '';
-      if (r.none) { if (fixedIdx) { st.integrity.radarr = { ok: true, problems: [], count: 0, at: Date.now() }; save(); throw new Error('None of those movies have a ' + Object.keys(types).filter(k => types[k]).map(k => KIND_LABEL[k]).join(', ') + ' file any more, so nothing was removed.' + fixedIdx + ' Backup: ' + name + '.'); } try { fs.unlinkSync(path.join(DIR, name)); } catch (_) {} throw new Error('None of those movies have a ' + Object.keys(types).filter(k => types[k]).map(k => KIND_LABEL[k]).join(', ') + ' file any more, so nothing was removed'); }
+      if (r.none) { if (fixedIdx) { st.integrity.radarr = { ok: true, problems: [], count: 0, at: Date.now() }; save(); throw new Error('None of those movies have a ' + wantedText(types, tags) + ' file any more, so nothing was removed.' + fixedIdx + ' Backup: ' + name + '.'); } try { fs.unlinkSync(path.join(DIR, name)); } catch (_) {} throw new Error('None of those movies have a ' + wantedText(types, tags) + ' file any more, so nothing was removed'); }
       st.integrity.radarr = { ok: true, problems: [], count: 0, at: Date.now() }; save();
       if (d.libraryChanged) { try { d.libraryChanged(); } catch (_) {} }
       try { await measure('radarr', 'after removing finished movies'); } catch (_) {}
-      const kinds = {}; kept.forEach(m => { const k = KIND_LABEL[fileKind(m.movieFile.quality)] || 'other'; kinds[k] = (kinds[k] || 0) + 1; });
+      const kinds = {}; kept.forEach((m, i) => { const k = why[i] || KIND_LABEL[fileKind(m.movieFile.quality)] || 'other'; kinds[k] = (kinds[k] || 0) + 1; });
       const n = r.removed.length;
       const note = 'Removed ' + n + ' movie' + (n === 1 ? '' : 's') + ' from radarr.db while Radarr was stopped (' + Object.keys(kinds).map(k => kinds[k] + ' ' + k).join(', ') + '). Files kept on disk, and MEDIARR still shows and plays them'
         + (opts.exclusion ? '; import lists won’t add them back' : '') + '.' + fixedIdx + (r.compacted ? ' Database compacted: ' + fmtSize(r.before) + ' → ' + fmtSize(r.after) + '.' : '') + ' Backup first: ' + name + '. Start Radarr again when you’re ready.';
@@ -790,10 +862,10 @@ function createArrCare (d) {
         addHistory({ action: 'kept', app: 'radarr', title: 'Forgot ' + n + ' kept movie' + (n === 1 ? '' : 's'), ok: true, note: 'MEDIARR no longer shows ' + (n === 1 ? 'it' : 'them') + ' as in the library.', who: me.username });
         return d.sendJSON(res, 200, { ok: true, forgot: n });
       }
-      if (p === '/api/admin/arrcare/cleanup/preview') return d.sendJSON(res, 200, await cleanupPreview(b.types));
+      if (p === '/api/admin/arrcare/cleanup/preview') return d.sendJSON(res, 200, await cleanupPreview(b.types, b.tags));
       if (p === '/api/admin/arrcare/cleanup') {
         const c = cleanCfg();
-        await runCleanup(b.ids, { types: b.types, backupFirst: b.backupFirst != null ? !!b.backupFirst : c.backupFirst, exclusion: b.exclusion != null ? !!b.exclusion : c.exclusion, compact: b.compact !== false }, me.username);
+        await runCleanup(b.ids, { types: b.types, tags: b.tags, backupFirst: b.backupFirst != null ? !!b.backupFirst : c.backupFirst, exclusion: b.exclusion != null ? !!b.exclusion : c.exclusion, compact: b.compact !== false }, me.username);
         return d.sendJSON(res, 202, { ok: true });
       }
       if (p === '/api/admin/arrcare/offline') {
@@ -824,6 +896,7 @@ function createArrCare (d) {
         if (b.cleanup && typeof b.cleanup === 'object') {
           const cc = cleanCfg();
           if (b.cleanup.types && typeof b.cleanup.types === 'object') for (const k of ['web', 'bluray', 'remux']) if (b.cleanup.types[k] != null) cc.types[k] = !!b.cleanup.types[k];
+          if (Array.isArray(b.cleanup.tags)) { try { cc.tags = checkTags(b.cleanup.tags); } catch (e) { return d.sendJSON(res, 400, { message: e.message }); } }
           if (b.cleanup.backupFirst != null) cc.backupFirst = !!b.cleanup.backupFirst;
           if (b.cleanup.exclusion != null) cc.exclusion = !!b.cleanup.exclusion;
           cur.cleanup = cc;
@@ -849,4 +922,4 @@ function createArrCare (d) {
 const fmtBytes = n => { n = Number(n) || 0; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + ' ' + u[i]; };
 const pct = x => x == null ? '?' : Math.round(x * 100) + '%';
 
-module.exports = { createArrCare, writeZip, APPS, fileKind, radarrQuality, mediaInfoFromDb, movieFromDb };
+module.exports = { createArrCare, writeZip, APPS, fileKind, tagMatcher, checkTags, radarrQuality, mediaInfoFromDb, movieFromDb };
