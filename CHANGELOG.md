@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.36.0
+
+### Indexers
+
+- **Menu → Indexers** (admins, desktop and phone): the indexers of Radarr, Sonarr and Lidarr in one place.
+- Add (with the apps' ready-made ones), edit, turn on or off, test and remove them. **Test all** checks every one that's on.
+- Turning an indexer on again brings back what it was used for, and tests it.
+- Saving tests first, and shows what's wrong at the field it's about.
+- Indexers the app has paused after failures, and those managed by Prowlarr, are marked.
+- Saved API keys, passwords and cookies are never sent to the browser.
+
 ## 2.35.0
 
 ### Encrypted FTP server

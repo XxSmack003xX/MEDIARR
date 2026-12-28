@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.36
+
+- **Indexers**: see the indexers of Radarr, Sonarr and Lidarr in one place, and add, change, turn on or off, test and remove them. See [Indexers](#indexers).
+
 ## MEDIARR 2.35
 
 - **Encrypted FTP server**: the folder behind the Downloads button, in FTP programs such as FileZilla or WinSCP, with MEDIARR logins. Off until you turn it on. See [Encrypted FTP server](#encrypted-ftp-server).
@@ -286,7 +290,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.35.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.36.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -305,7 +309,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.35.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.36.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -350,6 +354,7 @@ This README is written against the **v2.35.0 source in this repository**. Featur
 - [Watch history](#watch-history)
 - [Radarr & Sonarr maintenance](#radarr--sonarr-maintenance)
 - [Download guard](#download-guard)
+- [Indexers](#indexers)
 - [Favorites and automation](#favorites-and-automation)
 - [RSS auto-add](#rss-auto-add)
 - [New on Netflix](#new-on-netflix)
@@ -781,6 +786,7 @@ Depending on enabled features, the data directory can contain files such as:
 | `mediarr.db` (+ `-wal`, `-shm`) | SQLite database: activity/audit log, watch progress, Notification Center, error log, service-health history, Plex block log, 2.0 automation settings and login sessions |
 | `favorites.json` | Per-user favorites |
 | `rss.json` | RSS seen-state and RSS run log |
+| `indexers.json` | What each indexer was used for before it was turned off in MEDIARR (no keys) |
 | `ftp-cert.json` | The FTP server's own certificate and private key |
 | `netflix.json` | New on Netflix: matches, titles already added or skipped, and the run log |
 | `autoadd.json` | Resumable auto-add job state |
@@ -2063,6 +2069,22 @@ Downloads with obfuscated (random) names aren't flagged for their name: Radarr a
 
 API (admins): `GET /api/admin/guard`; `POST /api/admin/guard/run`, `/remove` (`{downloadId}`), `/fix` (`{downloadId}`), `/ignore` (`{downloadId}`), `/settings` (`{mode, action, graceMinutes, fixImports, checks}`). State is kept in `download-guard.json` in the data folder.
 
+## Indexers
+
+**Menu → Indexers** (admins; phone 🔎) shows the indexers of Radarr, Sonarr and Lidarr: whether each is on, what it's used for, its priority, and whether the app has paused it after failures.
+
+- **On/off switch**: turns an indexer off without losing its settings. Turning it on again brings back the same uses (RSS, automatic search, manual search) and tests it.
+- **Test** checks one indexer, **Test all** those that are on. The reason is shown when one fails.
+- **Add** lists every kind the app supports, with its ready-made ones (such as NZBgeek). For other sites use **Newznab** (Usenet) or **Torznab** (torrents, Jackett).
+- **Edit** changes its name, address, API key, categories, uses, priority, download client, tags and the app's advanced options. **Load from the indexer** gets the categories it offers.
+- **Remove** asks first, and removes it from that app only.
+
+Saving tests the indexer first, as in the apps themselves. If the test fails nothing is changed, and you can still choose **Save anyway**, or **Add it turned off** for a new one.
+
+Saved API keys, passwords and cookies are never sent to the browser: they show as dots, and stay as they are unless you type a new one. Indexers that **Prowlarr** manages are marked, because Prowlarr can put back what's changed here; change those in Prowlarr.
+
+API (admins): `GET /api/admin/indexers`; per app (`radarr`, `sonarr`, `lidarr`) `GET /api/admin/indexers/<app>/kinds`, `/form` (`?id=` or `?implementation=&preset=`), `POST /save`, `/test`, `/toggle` (`{id, on}`), `/options`, and `DELETE /api/admin/indexers/<app>/<id>`.
+
 ## Calendar, health, and activity
 
 ### Upcoming calendar
@@ -2789,6 +2811,7 @@ MEDIARR/
 │   ├── holidays.js              # Holiday search: holidays, their dates and TMDB keywords (desktop and phone)
 │   ├── arrcare.js               # Radarr & Sonarr maintenance page: backups and defragmenting
 │   ├── guard.js                 # Download guard page
+│   ├── indexers.js              # Indexers page
 │   ├── snow.js                  # snow: falling flakes, snow on the logo and panels (Appearance → Snow)
 │   ├── history.js               # Watch history page: watching now, overview, history, CSV, settings
 │   ├── plexcare.js              # Plex maintenance page: database health, optimize, cleanups, settings
@@ -2820,6 +2843,7 @@ MEDIARR/
 ├── download-guard.js            # Download guard: checks Radarr/Sonarr downloads in SABnzbd, removes bad ones
 ├── netflix-titles.js            # New on Netflix: Netflix's release list, matched and added to Radarr/Sonarr
 ├── ftp-server.js                # Encrypted FTP server (FTPS) for the Downloads folder
+├── arr-indexers.js              # Indexers of Radarr, Sonarr and Lidarr through their API
 ├── watch-history.js             # Watch history: plays from Plex, MEDIARR's player and direct links, with stream type, IP and device
 ├── link-convert.js              # Converted direct links: MP4/WebM/MKV conversions, cached, streamed while converting
 ├── plex-maintenance.js          # Plex maintenance: database fragmentation (read-only), optimize, cleanups, performance settings
