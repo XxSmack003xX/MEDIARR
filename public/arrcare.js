@@ -63,6 +63,8 @@ details.ac-det{border:1px solid var(--l);border-radius:16px;background:var(--p)}
 .ac-cl-types{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
 .ac-cb{display:inline-flex;align-items:center;gap:8px;cursor:pointer;color:var(--t);font-size:13.5px}.ac-cb input{width:17px;height:17px;accent-color:var(--a);margin:0;flex:none;cursor:pointer}
 .ac-cl-types .ac-cb{padding:7px 12px;border:1px solid var(--l);border-radius:10px;background:var(--p2);font-weight:700}
+.ac-cl-types .ac-cb.own{padding-right:6px}.ac-tagx{width:24px;height:24px;border:0;border-radius:7px;background:none;color:var(--m);font:inherit;font-size:16px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}.ac-tagx:hover{color:var(--t);background:var(--p)}
+.ac-tagadd{display:inline-flex;gap:6px;align-items:center}.ac-tagadd .ac-in{height:36px;width:190px}.ac-tage{color:var(--b);font-size:12.5px;font-weight:600;margin-top:6px}.ac-cl-row .q.t{color:var(--a)}
 .ac-cl-opts{display:grid;gap:8px;margin:12px 0}.ac-cl-opts .ac-cb small{display:block;color:var(--m);font-size:12px;font-weight:400}.ac-cl-opts .ac-cb{align-items:flex-start}.ac-cl-opts .ac-cb input{margin-top:2px}
 .ac-cl-sum{margin:12px 0 8px;font-size:13.5px;color:var(--t)}.ac-cl-sum .k{color:var(--m);font-size:12.5px;display:block;margin-top:3px}
 .ac-cl-list{max-height:360px;overflow-y:auto;border:1px solid var(--l);border-radius:12px;background:var(--p2);overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
@@ -149,27 +151,31 @@ function cleanCard(V,d){
   // Radarr stopped: the cleanup works on radarr.db directly, if MEDIARR can see it
   if(!ra||!(ra.ok||(ra.folder&&ra.folder.found)))return '';
   const off=!ra.ok;
-  const C=V.cl||(V.cl={types:Object.assign({},d.cleanup.types),backupFirst:d.cleanup.backupFirst,exclusion:d.cleanup.exclusion,compact:true,pv:null,sel:new Set(),sure:false,loading:false,err:''});
+  const C=V.cl||(V.cl={types:Object.assign({},d.cleanup.types),tags:(d.cleanup.tags||[]).map(t=>Object.assign({},t)),tagDraft:'',tagErr:'',backupFirst:d.cleanup.backupFirst,exclusion:d.cleanup.exclusion,compact:true,pv:null,sel:new Set(),sure:false,loading:false,err:''});
   if(C.pv&&(C.pv.mode==='database')!==off){C.pv=null;C.sel.clear();C.sure=false;}   // Radarr stopped or started since the list was made
   const busy=!!d.job, P=C.pv, n=C.sel.size;
   const T=[['web','WEB','WEB-DL, WEBRip'],['bluray','BluRay','Blu-ray encodes, BR-DISK'],['remux','Remux','Untouched Blu-ray video']];
   let h='<div class="ac-card" id="acClean"><h4>'+I.film+'Clean up finished movies<small>'+(off?'Radarr is stopped: works on radarr.db':'Radarr')+'</small></h4>'
     +(off?'<div class="ac-note" style="margin-bottom:10px">'+I.warn+'<div>Radarr isn’t answering, so MEDIARR works on <b>radarr.db</b> directly. Keep Radarr stopped until it’s done. MEDIARR locks the database, always backs it up first, checks it for damage, and changes nothing if anything still has it open. Needs write access to Radarr’s data folder.</div></div>':'')
     +'<div class="ac-s">Takes movies off Radarr’s list once their file is a finished copy, so Radarr stops watching them. <b style="color:var(--t)">The files stay on disk</b>, so Plex keeps them. Movies with a CAM, TS or other early copy, and movies without a file yet, are kept so Radarr keeps looking for them.</div>'
-    +'<div class="ac-cl-types">'+T.map(([k,l,t])=>'<label class="ac-cb" title="'+esc(t)+'"><input type="checkbox" data-cltype="'+k+'"'+(C.types[k]?' checked':'')+'>'+l+'</label>').join('')+'</div>'
+    +'<div class="ac-cl-types">'+T.map(([k,l,t])=>'<label class="ac-cb" title="'+esc(t)+'"><input type="checkbox" data-cltype="'+k+'"'+(C.types[k]?' checked':'')+'>'+l+'</label>').join('')
+      +C.tags.map((t,i)=>'<span class="ac-cb own"><label class="ac-cb" style="padding:0;border:0;background:none"><input type="checkbox" data-cltag="'+i+'"'+(t.on?' checked':'')+'>'+esc(t.name)+'</label><button type="button" class="ac-tagx" data-cltagx="'+i+'" aria-label="Remove the tag '+esc(t.name)+'" title="Remove this tag">×</button></span>').join('')
+      +'<form class="ac-tagadd" data-cltagadd><input class="ac-in" maxlength="40" placeholder="Add a tag, e.g. HDTV" aria-label="Add a tag" list="acTagIdeas" autocomplete="off" value="'+esc(C.tagDraft)+'"><button class="ac-btn sm">Add</button></form><datalist id="acTagIdeas">'+['HDTV','DVD','2160p','1080p','720p','4K','HDR','x265','x264','AV1'].map(x=>'<option value="'+x+'">').join('')+'</datalist></div>'
+    +(C.tagErr?'<div class="ac-tage" role="alert">'+esc(C.tagErr)+'</div>':'')
+    +'<div class="ac-s" style="margin-top:6px">A movie counts as finished if it matches any ticked choice. Your own tag can be a word from the quality or file name, or a tag you use in Radarr. CAM, TS and screener copies are always kept.</div>'
     +'<div class="ac-cl-opts">'+(off?'<label class="ac-cb"><input type="checkbox" checked disabled><span>Back up radarr.db before removing<small>Always, while Radarr is stopped: MEDIARR changes its database itself.</small></span></label>'
       +'<label class="ac-cb"><input type="checkbox" data-clopt="compact"'+(C.compact?' checked':'')+'><span>Compact the database afterwards<small>Rewrites it in order and drops the space the removed movies leave behind. Takes longer with a big database.</small></span></label>'
       :'<label class="ac-cb"><input type="checkbox" data-clopt="backupFirst"'+(C.backupFirst?' checked':'')+'><span>Back up Radarr before removing<small>A fresh Radarr backup, plus the list of removed movies, saved with your backups here. If the backup fails, nothing is removed.</small></span></label>')
     +'<label class="ac-cb"><input type="checkbox" data-clopt="exclusion"'+(C.exclusion?' checked':'')+'><span>Don’t let import lists add them back<small>Radarr adds each one to its list exclusions.</small></span></label></div>'
-    +'<div class="ac-row"><button class="ac-btn'+(P?'':' pri')+'" data-cl="find"'+(busy||C.loading||!Object.values(C.types).some(Boolean)?' disabled':'')+'>'+(C.loading?'<span class="ac-spin"></span>Reading Radarr…':I.scan+(P?'Find again':'Find movies'))+'</button></div>';
+    +'<div class="ac-row"><button class="ac-btn'+(P?'':' pri')+'" data-cl="find"'+(busy||C.loading||!(Object.values(C.types).some(Boolean)||C.tags.some(t=>t.on))?' disabled':'')+'>'+(C.loading?'<span class="ac-spin"></span>Reading Radarr…':I.scan+(P?'Find again':'Find movies'))+'</button></div>';
   if(C.err)h+='<div class="ac-note bad" style="margin-top:10px">'+I.warn+'<div>'+esc(C.err)+'</div></div>';
   if(P){
     const kl=P.keptLabels||{}, kept=Object.keys(P.kept||{}).sort((a,b)=>P.kept[b]-P.kept[a]);
     const keptN=kept.reduce((t,k)=>t+P.kept[k],0);
-    h+='<div class="ac-cl-sum"><b>'+P.remove.length.toLocaleString()+'</b> of '+P.total.toLocaleString()+' movies have a '+T.filter(t=>P.types[t[0]]).map(t=>t[1]).join(' / ')+' file and can be removed.'
+    h+='<div class="ac-cl-sum"><b>'+P.remove.length.toLocaleString()+'</b> of '+P.total.toLocaleString()+' movies have a '+T.filter(t=>P.types[t[0]]).map(t=>t[1]).concat((P.tags||[]).map(esc)).join(' / ')+' file and can be removed.'
       +(keptN?'<span class="k">Kept ('+keptN.toLocaleString()+'): '+kept.map(k=>P.kept[k].toLocaleString()+' '+esc(kl[k]||k)).join(' · ')+'</span>':'')+'</div>';
     if(P.remove.length){
-      h+='<div class="ac-cl-list">'+P.remove.map(m=>'<label class="ac-cl-row"><input type="checkbox" data-clid="'+m.id+'"'+(C.sel.has(m.id)?' checked':'')+'><span class="tx" title="'+esc(m.path)+'">'+esc(m.title)+(m.year?' ('+m.year+')':'')+'</span><span class="q">'+esc(m.quality)+'</span><span class="sz">'+(m.size?fmtB(m.size):'')+'</span></label>').join('')+'</div>'
+      h+='<div class="ac-cl-list">'+P.remove.map(m=>'<label class="ac-cl-row"><input type="checkbox" data-clid="'+m.id+'"'+(C.sel.has(m.id)?' checked':'')+'><span class="tx" title="'+esc(m.path)+'">'+esc(m.title)+(m.year?' ('+m.year+')':'')+'</span>'+(m.tag?'<span class="q t" title="Matches your tag">'+esc(m.tag)+'</span>':'')+'<span class="q">'+esc(m.quality)+'</span><span class="sz">'+(m.size?fmtB(m.size):'')+'</span></label>').join('')+'</div>'
         +'<div class="ac-cl-bar"><span class="ac-s">'+n.toLocaleString()+' selected · <a href="#" data-cl="all">all</a> · <a href="#" data-cl="none">none</a></span>'
         +(C.sure?'<button class="ac-btn sm" data-cl="cancel">Cancel</button>':'')
         +'<button class="ac-btn '+(C.sure?'warn':'pri')+'" data-cl="remove"'+(busy||!n?' disabled':'')+'>'+I.trash+(C.sure?'Sure? Remove '+n.toLocaleString()+' from '+(off?'radarr.db':'Radarr'):'Remove '+n.toLocaleString()+' movie'+(n===1?'':'s')+' from '+(off?'radarr.db':'Radarr'))+'</button></div>';
@@ -226,12 +232,31 @@ function wire(V){
   const B=V.body,d=V.data;
   const C=V.cl;
   if(C){
+    // your own tags
+    const saveTags=async next=>{
+      try{await api('/api/admin/arrcare/settings',{cleanup:{tags:next}});C.tags=next;C.tagErr='';C.pv=null;C.sel.clear();C.sure=false;return true;}
+      catch(e){C.tagErr=e.message;return false;}
+    };
+    B.querySelectorAll('[data-cltag]').forEach(x=>x.onchange=async()=>{await saveTags(C.tags.map((t,i)=>i===Number(x.dataset.cltag)?{name:t.name,on:x.checked}:t));paint(V);});
+    B.querySelectorAll('[data-cltagx]').forEach(x=>x.onclick=async()=>{await saveTags(C.tags.filter((t,i)=>i!==Number(x.dataset.cltagx)));paint(V);});
+    const ta=B.querySelector('[data-cltagadd]');
+    if(ta){
+      const inp=ta.querySelector('input');inp.oninput=()=>{C.tagDraft=inp.value;};
+      ta.onsubmit=async e=>{
+        e.preventDefault();const same=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+        const add=inp.value.split(',').map(s=>s.trim()).filter(Boolean).filter((s,i,l)=>l.findIndex(o=>same(o)===same(s))===i);if(!add.length){inp.focus();return;}
+        // a tag that's there already is ticked again instead of added twice
+        const names=add.map(same),next=C.tags.map(t=>names.includes(same(t.name))?{name:t.name,on:true}:t).concat(add.filter(s=>!C.tags.some(t=>same(t.name)===same(s))).map(name=>({name,on:true})));
+        if(await saveTags(next))C.tagDraft='';
+        inp.blur();paint(V);const i2=V.body.querySelector('[data-cltagadd] input');if(i2)i2.focus();
+      };
+    }
     const saveCl=()=>api('/api/admin/arrcare/settings',{cleanup:{types:C.types,backupFirst:C.backupFirst,exclusion:C.exclusion}}).catch(()=>{});
     B.querySelectorAll('[data-cltype]').forEach(x=>x.onchange=()=>{C.types[x.dataset.cltype]=x.checked;C.pv=null;C.sel.clear();C.sure=false;saveCl();paint(V);});
     B.querySelectorAll('[data-clopt]').forEach(x=>x.onchange=()=>{C[x.dataset.clopt]=x.checked;C.sure=false;if(x.dataset.clopt!=='compact')saveCl();paint(V);});
     B.querySelectorAll('[data-clid]').forEach(x=>x.onchange=()=>{const id=Number(x.dataset.clid);if(x.checked)C.sel.add(id);else C.sel.delete(id);C.sure=false;paint(V);});
     const cl=k=>B.querySelector('[data-cl='+k+']');
-    if(cl('find'))cl('find').onclick=async()=>{C.loading=true;C.err='';C.sure=false;paint(V);try{C.pv=await api('/api/admin/arrcare/cleanup/preview',{types:C.types});C.sel=new Set(C.pv.remove.map(m=>m.id));}catch(e){C.err=e.message;C.pv=null;}C.loading=false;paint(V);};
+    if(cl('find'))cl('find').onclick=async()=>{C.loading=true;C.err='';C.sure=false;paint(V);try{C.pv=await api('/api/admin/arrcare/cleanup/preview',{types:C.types,tags:C.tags});C.sel=new Set(C.pv.remove.map(m=>m.id));}catch(e){C.err=e.message;C.pv=null;}C.loading=false;paint(V);};
     if(cl('all'))cl('all').onclick=e=>{e.preventDefault();C.sel=new Set(C.pv.remove.map(m=>m.id));C.sure=false;paint(V);};
     if(cl('none'))cl('none').onclick=e=>{e.preventDefault();C.sel.clear();C.sure=false;paint(V);};
     if(cl('cancel'))cl('cancel').onclick=()=>{C.sure=false;paint(V);};
@@ -242,7 +267,7 @@ function wire(V){
     if(cl('remove'))cl('remove').onclick=async()=>{
       if(!C.sure){C.sure=true;paint(V);return;}
       cl('remove').disabled=true;
-      try{await api('/api/admin/arrcare/cleanup',{ids:[...C.sel],types:C.types,backupFirst:C.backupFirst,exclusion:C.exclusion,compact:C.compact});C.pv=null;C.sel.clear();C.sure=false;C.kept=null;V.open.clmov=true;}
+      try{await api('/api/admin/arrcare/cleanup',{ids:[...C.sel],types:C.types,tags:C.tags,backupFirst:C.backupFirst,exclusion:C.exclusion,compact:C.compact});C.pv=null;C.sel.clear();C.sure=false;C.kept=null;V.open.clmov=true;}
       catch(e){C.err=e.message;C.sure=false;}
       load(V);
     };

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.37.0
+
+### Your own tags in Clean up finished movies
+
+- Add your own tags next to WEB, BluRay and Remux, such as HDTV, DVD, 2160p or x265. A tag matches a word in the file's quality or release name, or a tag you use in Radarr.
+- Tags are saved. Untick one to pause it, or remove it with ×.
+- The list shows which tag each movie matched.
+- CAM, TS and screener copies are always kept, also when only the file name says so.
+- Works with Radarr running and with Radarr stopped.
+
 ## 2.36.0
 
 ### Indexers
