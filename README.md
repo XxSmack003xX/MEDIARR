@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.38
+
+- **Speed test**: measure this server's internet connection (download, upload and ping) to the closest test server, or to servers around the world, with a history and automatic tests. See [Speed test](#speed-test).
+
 ## MEDIARR 2.37
 
 - **Your own tags in Clean up finished movies**: besides WEB, BluRay and Remux, add tags such as HDTV, DVD or 2160p to choose which movies count as finished. See [Clean up finished movies](#clean-up-finished-movies).
@@ -294,7 +298,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.37.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.38.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -313,7 +317,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.37.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.38.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -359,6 +363,7 @@ This README is written against the **v2.37.0 source in this repository**. Featur
 - [Radarr & Sonarr maintenance](#radarr--sonarr-maintenance)
 - [Download guard](#download-guard)
 - [Indexers](#indexers)
+- [Speed test](#speed-test)
 - [Favorites and automation](#favorites-and-automation)
 - [RSS auto-add](#rss-auto-add)
 - [New on Netflix](#new-on-netflix)
@@ -790,6 +795,7 @@ Depending on enabled features, the data directory can contain files such as:
 | `mediarr.db` (+ `-wal`, `-shm`) | SQLite database: activity/audit log, watch progress, Notification Center, error log, service-health history, Plex block log, 2.0 automation settings and login sessions |
 | `favorites.json` | Per-user favorites |
 | `rss.json` | RSS seen-state and RSS run log |
+| `speedtest.json` | Speed test results and the last pings |
 | `indexers.json` | What each indexer was used for before it was turned off in MEDIARR (no keys) |
 | `ftp-cert.json` | The FTP server's own certificate and private key |
 | `netflix.json` | New on Netflix: matches, titles already added or skipped, and the run log |
@@ -2096,6 +2102,21 @@ Saved API keys, passwords and cookies are never sent to the browser: they show a
 
 API (admins): `GET /api/admin/indexers`; per app (`radarr`, `sonarr`, `lidarr`) `GET /api/admin/indexers/<app>/kinds`, `/form` (`?id=` or `?implementation=&preset=`), `POST /save`, `/test`, `/toggle` (`{id, on}`), `/options`, and `DELETE /api/admin/indexers/<app>/<id>`.
 
+## Speed test
+
+**Menu → Speed test** (admins; phone ⚡) measures the internet connection of the computer MEDIARR runs on, which is what people watching from outside depend on. It isn't the speed of the device you're looking at it on.
+
+- **Test my connection** finds the closest test server, then measures ping, download and upload (about 25 seconds). It also says roughly how many people could watch 1080p from outside at once with that upload.
+- **Test around the world** tests the closest server that answers in each region: Europe, North and South America, Asia, the Middle East, Africa and Oceania (about two minutes).
+- **Choose a test server** lists them all with their pings, to test one yourself.
+- **History** keeps the last 500 tests, with a chart of those to the closest server. **Test automatically** runs one every 6 hours, day or week, and waits while someone is playing or downloading through MEDIARR. (It can't see people streaming directly from Plex.)
+
+**Test servers.** The public [LibreSpeed](https://librespeed.org) servers, run by volunteers and hosting companies. MEDIARR gets the current list when a test starts and has a copy built in for when that fails. Sydney, São Paulo and Santiago use the test files Vultr publishes, which measure download only. The test servers see this server's public IP address, as any website does; nothing else about you or MEDIARR's users is sent.
+
+**How it measures.** Six connections at once for download and four for upload, for 10 seconds each (6 around the world); the first moments, while they get up to speed, don't count. It uses the whole connection while it runs. One direction never uses more than 1.5 GB (400 MB per server around the world), so on a very fast line it stops early. It runs in its own thread, so MEDIARR stays responsive. Results depend on the test server too: if one looks low, try another.
+
+API (admins): `GET /api/admin/speedtest`; `GET /api/admin/speedtest/servers`; `POST /api/admin/speedtest/run` (`{kind:"quick"|"world"|"one"|"ping", server}`), `/stop`, `/settings` (`{schedule:"off"|"6h"|"daily"|"weekly"}`); `DELETE /api/admin/speedtest/history`.
+
 ## Calendar, health, and activity
 
 ### Upcoming calendar
@@ -2823,6 +2844,7 @@ MEDIARR/
 │   ├── arrcare.js               # Radarr & Sonarr maintenance page: backups and defragmenting
 │   ├── guard.js                 # Download guard page
 │   ├── indexers.js              # Indexers page
+│   ├── speedtest.js             # Speed test page
 │   ├── snow.js                  # snow: falling flakes, snow on the logo and panels (Appearance → Snow)
 │   ├── history.js               # Watch history page: watching now, overview, history, CSV, settings
 │   ├── plexcare.js              # Plex maintenance page: database health, optimize, cleanups, settings
@@ -2855,6 +2877,7 @@ MEDIARR/
 ├── netflix-titles.js            # New on Netflix: Netflix's release list, matched and added to Radarr/Sonarr
 ├── ftp-server.js                # Encrypted FTP server (FTPS) for the Downloads folder
 ├── arr-indexers.js              # Indexers of Radarr, Sonarr and Lidarr through their API
+├── speed-test.js                # Speed test to LibreSpeed servers around the world (measured in a worker)
 ├── watch-history.js             # Watch history: plays from Plex, MEDIARR's player and direct links, with stream type, IP and device
 ├── link-convert.js              # Converted direct links: MP4/WebM/MKV conversions, cached, streamed while converting
 ├── plex-maintenance.js          # Plex maintenance: database fragmentation (read-only), optimize, cleanups, performance settings

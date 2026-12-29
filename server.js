@@ -293,6 +293,7 @@ function readConfig () {
       rss: Object.assign({}, DEFAULT_CONFIG.rss, c.rss),
       netflix: Object.assign({}, c.netflix),
       ftp: Object.assign({}, c.ftp),
+      speedtest: Object.assign({}, c.speedtest),
       shell: Object.assign({}, DEFAULT_CONFIG.shell, c.shell),
       dockerControl: Object.assign({}, DEFAULT_CONFIG.dockerControl, c.dockerControl),
       update: Object.assign({}, DEFAULT_CONFIG.update, c.update),
@@ -1015,7 +1016,7 @@ function staticEntry (full) {
     let raw = fs.readFileSync(full);
     // Stamp the release onto MEDIARR's own scripts (/v200.js → /v200.js?v=2.7.0) so a
     // browser, proxy or CDN holding an old copy must fetch the new one after an update.
-    if (full.endsWith('.html')) raw = Buffer.from(raw.toString('utf8').replace(/(<script\s+src="\/(?:v\d{3}|nav|appearance|player|playback|monitor|vlinks|health|plexcare|history|arrcare|guard|indexers|snow)\.js)(")/g, '$1?v=' + encodeURIComponent(APP_VERSION) + '$2'));
+    if (full.endsWith('.html')) raw = Buffer.from(raw.toString('utf8').replace(/(<script\s+src="\/(?:v\d{3}|nav|appearance|player|playback|monitor|vlinks|health|plexcare|history|arrcare|guard|indexers|speedtest|snow)\.js)(")/g, '$1?v=' + encodeURIComponent(APP_VERSION) + '$2'));
     e = { mtimeMs: st.mtimeMs, size: st.size, raw, etag: '"' + crypto.createHash('sha1').update(raw).digest('hex').slice(0, 20) + '"', gzip: null, br: null };
     _staticCache.set(full, e);
   }
@@ -4159,6 +4160,10 @@ const arrCare = require('./arr-maintenance').createArrCare({
 const downloadGuard = require('./download-guard').createDownloadGuard({
   readConfig, writeConfig, upstream, normUrl, sabCall: (...a) => sabCall(...a), dataDir: DATA_DIR, sendJSON, readBody, notify: (...a) => notify(...a), log: m => console.log('  ' + m)
 });
+const speedTest = require('./speed-test').createSpeedTest({
+  readConfig, writeConfig, upstream, dataDir: DATA_DIR, sendJSON, readBody, watching: () => activeMediaList(180000).length > 0,
+  logError: (...a) => logError(...a), log: m => console.log('  ' + m)
+});
 const arrIndexers = require('./arr-indexers').createArrIndexers({
   readConfig, normUrl, upstream, dataDir: DATA_DIR, sendJSON, readBody, logError: (...a) => logError(...a), log: m => console.log('  ' + m)
 });
@@ -7194,6 +7199,7 @@ function scheduleRss () {
 }
 netflixTitles.start();
 ftpServer.start();
+speedTest.start();
 setTimeout(() => { try { scheduleBackups(); } catch (e) {} }, 8000).unref?.();
 setTimeout(() => { const c = readConfig().rss; if (c.enabled && (c.feeds || []).length) runRssCheck(false).then(scheduleRss).catch(scheduleRss); else scheduleRss(); }, 20000).unref?.();
 
@@ -8819,6 +8825,11 @@ const server = http.createServer(async (req, res) => {
       // ---- Radarr / Sonarr / Lidarr backups and defragmenting (2.25) ----
       if (p === '/api/admin/arrcare' || p.startsWith('/api/admin/arrcare/')) {
         if ((await arrCare.handle(req, res, u, me)) !== false) return;
+        return sendJSON(res, 404, { message: 'Not found' });
+      }
+      // ---- Speed test of this server's connection (2.38) ----
+      if (p === '/api/admin/speedtest' || p.startsWith('/api/admin/speedtest/')) {
+        if ((await speedTest.handle(req, res, u, me)) !== false) return;
         return sendJSON(res, 404, { message: 'Not found' });
       }
       // ---- Indexers of Radarr, Sonarr and Lidarr (2.36) ----
