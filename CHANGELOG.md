@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.38.0
+
+### Speed test
+
+- **Menu → Speed test** (admins, desktop and phone): download, upload and ping of this server's internet connection, to the closest of about 50 public test servers.
+- **Test around the world** measures one server in each region.
+- Choose any test server yourself, and see all their pings.
+- A history with a chart, and automatic tests every 6 hours, day or week that wait while someone is playing or downloading.
+- Uses LibreSpeed's public servers, and Vultr's test files for Oceania and South America (download only).
+
 ## 2.37.0
 
 ### Your own tags in Clean up finished movies
