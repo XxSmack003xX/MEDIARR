@@ -235,13 +235,13 @@ function createWatchHistory (d) {
     const ua = deviceFromUA(req.headers['user-agent']);
     const ep = /S(\d{1,2})E(\d{1,3})/i.exec(rel) || [];
     const name = (rel.split('/').pop() || '').replace(/\.[^.]+$/, '');
-    const decision = how && how.convert ? 'Transcode' : how && how.transcode ? 'Transcode' : 'Direct play';
+    const decision = how && how.convert ? (how.copy ? 'Direct stream' : 'Transcode') : how && how.transcode ? 'Transcode' : 'Direct play';
     open(key, {
       source: 'link', session: k.id, username: k.username, media_type: ep[1] ? 'episode' : (/(^|\/)movies?\//i.test(rel) ? 'movie' : 'video'),
       title: name, show_title: ep[1] ? (rel.split('/').slice(-3, -2)[0] || '') : null, season: ep[1] ? Number(ep[1]) : null, episode: ep[2] ? Number(ep[2]) : null,
       year: (/\((\d{4})\)/.exec(rel) || [])[1] ? Number(/\((\d{4})\)/.exec(rel)[1]) : null, path: rel,
-      decision, video_decision: decision === 'Transcode' ? 'transcode' : 'direct play', audio_decision: decision === 'Transcode' ? 'transcode' : 'direct play',
-      stream: { mode: how && how.convert ? 'Converted: ' + how.convert : how && how.transcode ? 'Transcode (live)' : 'Direct play (original file)', link: k.label || '' },
+      decision, video_decision: decision === 'Transcode' ? 'transcode' : decision === 'Direct stream' ? 'copy' : 'direct play', audio_decision: decision === 'Transcode' ? 'transcode' : decision === 'Direct stream' ? 'copy' : 'direct play',
+      stream: { mode: how && how.convert ? (how.copy ? 'Direct stream: ' : 'Converted: ') + how.convert : how && how.transcode ? 'Transcode (live)' : 'Direct play (original file)', link: k.label || '' },
       ip, location: isPrivateIp(ip) ? 'lan' : 'wan', device: ua.device, platform: ua.platform, product: 'Direct link · ' + ua.product,
       data: { keyLabel: k.label || '' }
     }, now);

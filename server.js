@@ -3523,7 +3523,7 @@ function ffprobeJson (inputUrl) {
   if (hit && Date.now() - hit.at < PROBE_TTL_MS) { _probeCache.delete(key); _probeCache.set(key, hit); return Promise.resolve(hit.json); }
   if (_probeInflight.has(key)) return _probeInflight.get(key);
   const pr = new Promise(resolve => {
-    let fp; try { fp = spawn(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration,start_time,format_name,size,bit_rate:stream=index,codec_type,codec_name,pix_fmt,channels,duration:stream_tags=language,title,DURATION', '-of', 'json', inputUrl]); } catch (e) { return resolve(null); }
+    let fp; try { fp = spawn(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration,start_time,format_name,size,bit_rate:stream=index,codec_type,codec_name,pix_fmt,channels,duration:stream_tags=language,title,DURATION:stream_disposition=default,forced,comment,hearing_impaired', '-of', 'json', inputUrl]); } catch (e) { return resolve(null); }
     // WebDAV and debrid servers can take a while to start sending a file that isn't cached yet
     let out = ''; const t = setTimeout(() => { try { fp.kill('SIGKILL'); } catch (e) {} }, /^https?:/i.test(String(inputUrl)) ? 25000 : 12000);
     fp.stdout.on('data', d => { out += d; }); fp.stderr.on('data', () => {});
@@ -4183,6 +4183,7 @@ const watchHistory = require('./watch-history').createWatchHistory({
 });
 const linkConvert = require('./link-convert').createLinkConvert({
   ffmpeg: () => FFMPEG, ffprobe: () => FFPROBE, mediaInput: rel => mediaInput(readConfig().webdav, rel), isLocalSource, localTarget,
+  probeJson: input => ffprobeJson(input), extSubs: rel => playerExtras.subsFor(rel), extSubFile: (rel, id) => playerExtras.subFile(rel, id),
   readConfig, dataDir: DATA_DIR, encSpeed: () => ENC_PRESET[(readConfig().webdav || {}).encSpeed] || 'veryfast', log: m => console.log('  ' + m)
 });
 const videoLinks = require('./video-links').createVideoLinks({ convert: linkConvert, onPlay: (k, rel, req, how) => { try { watchHistory.fromLink(k, rel, req, how); } catch (_) {} },
