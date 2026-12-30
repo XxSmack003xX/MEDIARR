@@ -193,9 +193,10 @@ function createVideoLinks (d) {
       const name = segs[segs.length - 1] || '';
       if (!rel || !(isVideo(name) || isSub(name))) return plain(404, 'Only videos and subtitles can be opened with a direct link.');
       if (counts) { try { store.videoKeys.used(k.id, d.clientIp(req)); } catch (_) {} }
-      if (isVideo(name) && d.onPlay) d.onPlay(k, rel, req, { convert: conv ? d.convert.describe(conv) : '', transcode: !conv && q.get('transcode') === '1' });
+      if (isVideo(name) && d.onPlay) d.onPlay(k, rel, req, { convert: conv ? d.convert.describe(conv) : '', copy: d.convert && d.convert.isCopy(conv), transcode: !conv && q.get('transcode') === '1' });
       if (conv && isVideo(name)) {
-        prepareNext(rel, conv).catch(() => {});   // a show: the next episode is converted while this one plays
+        // a show: the next episode is converted while this one plays (not when only this one is shared)
+        if (k.scopeKind !== 'file' && !/^[sb]x/.test(conv.s || '')) prepareNext(rel, conv).catch(() => {});
         return d.convert.serve(rel, conv, req, res, fname => dispo(q.get('dl') === '1' ? 'attachment' : 'inline', fname));
       }
       res.setHeader('Content-Disposition', dispo(q.get('dl') === '1' ? 'attachment' : 'inline', name));
@@ -252,6 +253,23 @@ function createVideoLinks (d) {
     if (p === '/api/video/convert/options' && req.method === 'GET') {
       const pol = policy();
       return send(200, Object.assign({ enabled: !!d.convert && pol.convert }, d.convert ? d.convert.options() : { formats: [] }));
+    }
+    // what can be chosen: a video's audio and subtitle tracks, or the languages in a folder's videos
+    if (p === '/api/video/convert/tracks' && req.method === 'GET') {
+      const pol = policy();
+      if (!canCreate(me, pol)) return send(403, { message: 'You can’t make direct links on this server.' });
+      if (!d.convert || !pol.convert) return send(400, { message: 'Converting links is turned off on this server.' });
+      const rel = cleanRel(u.searchParams.get('path') || '');
+      if (rel == null || !sourceReady()) return send(400, { message: 'That file or folder can’t be shared.' });
+      try {
+        if (isVideo(rel.split('/').pop()) && u.searchParams.get('kind') !== 'folder') {
+          const t = await d.convert.tracksFor(rel);
+          return t ? send(200, t) : send(404, { message: 'That file isn’t there any more' });
+        }
+        const list = rel ? await collect(rel, PLAYLIST_DEPTH, []) : [];   // the whole library: only the common languages
+        if (!list) return send(404, { message: 'That folder isn’t there any more' });
+        return send(200, await d.convert.languagesFor(list));
+      } catch (e) { return send(502, { message: 'Couldn’t read the tracks: ' + e.message }); }
     }
     const cm = p.match(/^\/api\/video\/keys\/([a-f0-9]{16})\/convert$/);
     if (cm && (req.method === 'POST' || req.method === 'GET')) {

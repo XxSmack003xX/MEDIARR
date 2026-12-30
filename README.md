@@ -2,6 +2,10 @@
 
 # MEDIARR
 
+## MEDIARR 2.39
+
+- **Audio track and subtitles in direct links**: choose which audio track a movie or TV link uses, and add subtitles, either as a track the viewer can switch on or always on in the picture. See [Direct movie and TV links](#direct-movie-and-tv-links).
+
 ## MEDIARR 2.38
 
 - **Speed test**: measure this server's internet connection (download, upload and ping) to the closest test server, or to servers around the world, with a history and automatic tests. See [Speed test](#speed-test).
@@ -68,7 +72,7 @@
 
 ## MEDIARR 2.23
 
-- **Converted direct links**: share a movie or episode as MP4 (H.264, H.265 or AV1), WebM (VP9) or MKV with every track, in the resolution, quality and audio you choose. It plays straight away and becomes seekable and downloadable once converted. See [Direct movie and TV links](#direct-movie-and-tv-links).
+- **Converted direct links**: share a movie or episode as MP4 (H.264, H.265 or AV1), WebM (VP9) or MKV with every track, in the resolution, quality, audio track and subtitles you choose. It plays straight away and becomes seekable and downloadable once converted. See [Direct movie and TV links](#direct-movie-and-tv-links).
 
 ## MEDIARR 2.22
 
@@ -298,7 +302,7 @@ The hub is opened from the menu's **Insights** section and the header bell on bo
 
 **A self-hosted media discovery, request, library-management, playback, and server-control dashboard for Radarr, Sonarr, Lidarr, Plex, Docker, SABnzbd, WebDAV/local media, and more.**
 
-[![Version](https://img.shields.io/badge/version-2.38.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
+[![Version](https://img.shields.io/badge/version-2.39.0-35c5f0)](https://github.com/XxSmack003xX/MEDIARR/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-43853d)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/license-not%20yet%20selected-lightgrey)](#license)
@@ -317,7 +321,7 @@ At its core, MEDIARR lets users discover movies and TV shows and send them to **
 
 The server is intentionally small: it is written with Node.js built-ins and does not require an npm dependency install. The desktop and mobile interfaces are served by the same Node.js process, and service credentials stay on the MEDIARR server instead of being embedded in browser JavaScript.
 
-This README is written against the **v2.38.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
+This README is written against the **v2.39.0 source in this repository**. Feature descriptions below are based on the routes and configuration that actually exist in `server.js`, not on a future roadmap.
 
 > [!IMPORTANT]
 > MEDIARR can optionally control Docker containers and run administrator-defined maintenance commands. Those features are powerful and must be treated like server-administration access. Read the [Security](#security) section before exposing MEDIARR outside your trusted network.
@@ -1763,7 +1767,19 @@ A direct link plays a movie or an episode outside MEDIARR (VLC, Infuse, Kodi, MP
 | **WebM · VP9** | Open format for browsers (Chrome, Firefox, Edge) and Android. |
 | **MKV · H.264, all tracks** | Keeps every audio language and subtitle. VLC, Kodi, Infuse, Plex. |
 
-For a converted format, also pick the **resolution** (same as the original, 4K, 1440p, 1080p, 720p or 480p; videos are never enlarged), the **quality** (high, balanced or small file) and the **audio** (stereo, or surround up to 5.1). HDR videos are turned into normal colours (SDR) so they look right everywhere. Only formats the server's ffmpeg can make are offered, and MEDIARR remembers your last choice.
+For a converted format, also pick the **resolution** (same as the original, 4K, 1440p, 1080p, 720p or 480p; videos are never enlarged), the **quality** (high, balanced or small file) and the **sound** (stereo, or surround up to 5.1). HDR videos are turned into normal colours (SDR) so they look right everywhere. Only formats the server's ffmpeg can make are offered, and MEDIARR remembers your last choice.
+
+**Audio track and subtitles.** The share window lists the video's own tracks:
+
+- **Audio track**: pick a language, a commentary and so on. Leave it alone to get the usual track (every track in an MKV).
+- **Subtitles**: pick one inside the video, a `.srt`, `.vtt`, `.ass` or `.ssa` file next to it (`Movie.en.srt`), or one added in MEDIARR's player. Then choose how they show:
+  - **Viewer can turn them on or off**: a track inside the file. VLC, Infuse, Kodi and Apple devices show it; most browsers don't.
+  - **Always on, part of the picture**: drawn onto the video, so they show in every browser, TV and player, but can't be turned off. The whole video has to be converted for this. `.ass` styling and fonts are kept.
+- **With "Original file"**, choosing a track or subtitles makes an MKV with the original picture and sound untouched and only your tracks inside. Nothing is re-encoded, but it needs space for a copy of the video.
+- **Picture subtitles** (PGS from Blu-rays, VobSub from DVDs) can be a track in an MKV only; in MP4 and WebM they're always on.
+- **Seasons, shows and folders** work by language, because track numbers differ between episodes: "French" finds the French track in each one. An episode without it keeps its usual audio, or plays without subtitles.
+
+The choice belongs to the link and can't be changed by the people you share it with. When subtitles inside a big file are drawn onto the picture, MEDIARR first reads them from the whole file, so the link can take a few minutes to start the first time.
 
 **How converting works.** Each video is converted once, in the background, starting when you copy or open the link (or when someone first opens it). The link plays straight away while it converts; once it's done, seeking and downloading work too, and the share window shows the progress and when it's ready. When the video already has the right codec and size, only the audio is converted, which is quick. For a season or show, each episode is converted the first time it's played, and the next episode is converted while it plays. The format is part of the link and signed by the server, so someone you share it with can't change it. **Download instead of play** makes the browser save the file (with the new file name, e.g. `Heat (1995).mp4`). Older links made with **Convert while playing** (`?transcode=1`) still work.
 

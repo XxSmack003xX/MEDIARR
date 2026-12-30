@@ -1,6 +1,6 @@
 FROM node:22-bookworm-slim
 
-ARG MEDIARR_VERSION=2.38.0
+ARG MEDIARR_VERSION=2.39.0
 ARG MEDIARR_REPOSITORY=XxSmack003xX/MEDIARR
 
 ENV NODE_ENV=production \
@@ -13,7 +13,7 @@ ENV NODE_ENV=production \
     MEDIARR_UPDATE_REPO=${MEDIARR_REPOSITORY}
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg ca-certificates gosu passwd \
+    && apt-get install -y --no-install-recommends ffmpeg ca-certificates gosu passwd fonts-dejavu-core fonts-freefont-ttf fonts-droid-fallback \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

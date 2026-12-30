@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.39.0
+
+### Audio track and subtitles in direct links
+
+- Pick the **audio track** of a movie or TV link: the share window lists each one with its language, channels and format.
+- Add **subtitles**: a track inside the video, a subtitle file next to it, or one added in MEDIARR's player. Show them as a track the viewer can switch on, or always on as part of the picture.
+- With **Original file**, your choice is put in an MKV without re-encoding anything.
+- Picture subtitles (PGS, VobSub) work too: as a track in MKV, drawn onto the picture in MP4 and WebM.
+- Seasons, shows and folders use the language you pick in every episode that has it.
+- The Docker image has fonts for more languages, for subtitles drawn onto the picture.
+
+### Fixes
+
+- **MKV · H.264, all tracks** no longer fails for MP4 files with subtitles.
+- Sharing a single episode no longer converts the next one as well.
+- Links made before this version keep working and keep their converted copies.
+
 ## 2.38.0
 
 ### Speed test

@@ -71,6 +71,7 @@ const CSS=`
 .vl-opts{display:flex;gap:8px;flex-wrap:wrap}
 .vl-hint{font-size:12.5px;color:var(--vl-m);margin-top:-2px}
 .vl-row.three>.vl-f{min-width:150px}
+.vl-tracks{display:grid;gap:12px}.vl-tracks>.vl-hint{margin-top:-6px}.vl-tracks .vl-row>.vl-f{min-width:min(100%,220px)}.vl-tracks .vl-sel{width:100%;text-overflow:ellipsis}
 .vl-conv{display:grid;gap:8px;padding:12px 14px;border-radius:12px;border:1px solid var(--vl-l);background:var(--vl-p);font-size:13px;color:var(--vl-m)}
 .vl-conv b{color:var(--vl-t)}.vl-conv.ok{border-color:color-mix(in srgb,#35c98a 45%,var(--vl-l))}.vl-conv.ok b{color:#35c98a}.vl-conv.bad{border-color:color-mix(in srgb,#f0625d 50%,var(--vl-l))}.vl-conv.bad b{color:#f0625d}
 .vl-bar{height:6px;border-radius:99px;background:var(--vl-l);overflow:hidden}.vl-bar i{display:block;height:100%;background:var(--vl-a);border-radius:99px;transition:width .5s}
@@ -220,12 +221,12 @@ function convStatus(st,t){
   if(!st)return '';
   const s=st.status;
   if(t.kind!=='file')return '<div class="vl-conv"><div>Each episode is converted the first time it’s played, and the next one is converted while it plays. Every one plays straight away; seeking works once it’s converted.</div></div>';
-  if(s==='ready')return '<div class="vl-conv ok"><div><b>✓ Ready</b> · '+fmtBytes(st.bytes)+' · plays, seeks and downloads'+(st.hdr?' · HDR turned into normal colours':'')+'</div></div>';
+  if(s==='ready')return '<div class="vl-conv ok"><div><b>✓ Ready</b> · '+fmtBytes(st.bytes)+' · plays, seeks and downloads'+(st.hdr&&!st.copyVideo?' · HDR turned into normal colours':'')+(st.note?'<br>'+esc(st.note):'')+'</div></div>';
   if(s==='failed')return '<div class="vl-conv bad"><div><b>Couldn’t convert this video.</b> '+esc(st.error||'')+'</div></div>';
   if(s==='converting'||s==='finishing'||s==='queued'){
     const p=s==='finishing'?1:Math.max(0.02,st.progress||0);
-    const txt=s==='queued'?'Waiting to convert'+(st.position>1?' ('+(st.position-1)+' ahead of it)':'')+'…':s==='finishing'?'Almost done…':'Converting… '+Math.round((st.progress||0)*100)+'%'+(st.eta?' · '+fmtEta(st.eta)+' left':'');
-    return '<div class="vl-conv"><div><b>'+txt+'</b> The link already plays; seeking and downloading work once it’s done.'+(st.copyVideo?' The video is kept as it is, so this is quick.':'')+'</div><div class="vl-bar"><i style="width:'+Math.round(p*100)+'%"></i></div></div>';
+    const txt=st.phase==='subtitles'?'Reading the subtitles from the video…':s==='queued'?'Waiting to convert'+(st.position>1?' ('+(st.position-1)+' ahead of it)':'')+'…':s==='finishing'?'Almost done…':'Converting… '+Math.round((st.progress||0)*100)+'%'+(st.eta?' · '+fmtEta(st.eta)+' left':'');
+    return '<div class="vl-conv"><div><b>'+txt+'</b> '+(st.phase==='subtitles'?'With a big file this can take a few minutes. The link starts playing after that.':'The link already plays; seeking and downloading work once it’s done.')+(st.note?' '+esc(st.note):'')+(st.copyVideo?' The video is kept as it is, so this is quick.':'')+'</div><div class="vl-bar"><i style="width:'+Math.round(p*100)+'%"></i></div></div>';
   }
   return '<div class="vl-conv"><div>Converted the first time someone opens the link (or now, when you copy or open it). It plays straight away; seeking and downloading work once it’s done.</div></div>';
 }
@@ -243,16 +244,85 @@ function share(opts){
   let ti=Math.max(0,Math.min(targets.length-1,Number(opts.index)||0));
   const m=sheet('Direct link',opts.title||targets[ti].label||baseName(targets[ti].path),I.link);
   const lf=lastFormat()||{};
-  let sel='',fmt={f:lf.f||'orig',r:lf.r||'1080',q:lf.q||'b',a:lf.a||'st',dl:false,c:'',st:null,for:''},busy=false,poll=0;
-  const fmtFor=(k,t)=>k.id+'|'+t.path+'|'+[fmt.f,fmt.r,fmt.q,fmt.a].join('.');
+  let sel='',fmt={f:lf.f||'orig',r:lf.r||'1080',q:lf.q||'b',a:lf.a||'st',dl:false,c:'',st:null,for:'',t:'d',s:'d',m:lf.m==='s'||lf.m==='b'?lf.m:''},busy=false,poll=0;
+  /* the tracks: fmt.t is the audio track, fmt.s the subtitles, fmt.m how they're shown (s = a track the viewer
+     can switch on, b = always on). They belong to this video, so they aren't remembered for the next one. */
+  const TR={};let bindTracks=null;
+  const trackKey=t=>t.kind+'|'+t.path;
+  const tracksOf=t=>TR[trackKey(t)];
+  const canConvert=()=>!!(S.conv&&S.conv.enabled&&S.conv.copy);
+  async function loadTracks(t){
+    const key=trackKey(t);if(TR[key])return;
+    TR[key]={loading:true};
+    try{TR[key]=await api('/api/video/convert/tracks?kind='+t.kind+'&path='+encodeURIComponent(t.path));}catch(e){TR[key]={error:e.message};}
+    if(!m.el.isConnected||trackKey(targets[ti])!==key)return;
+    const box=m.body.querySelector('#vlTracks');
+    if(!box||!bindTracks||fmt.t!=='d'||fmt.s!=='d'){keepTracks(t);paint();return;}
+    box.outerHTML=trackBox(t,fmt.f!=='orig');bindTracks();   // only this part, so an open list elsewhere stays open
+  }
+  const audioList=T=>(T&&T.audio||[]).concat(T&&T.moreAudio||[]),subList=T=>(T&&T.subs||[]).concat(T&&T.moreSubs||[]);
+  // another episode or the whole season: the same language there, by its own track number
+  function keepTracks(t){
+    const T=tracksOf(t);if(!T||T.loading)return;
+    const move=(cur,list)=>{if(cur==='d'||cur==='n'||list.some(x=>x.id===cur))return cur;const l=(/^(?:i\d+-|l)([a-z]+)$/.exec(cur)||[])[1]||(cur===fmt.sx?fmt.sl:'');const hit=l&&(list.find(x=>x.lang===l&&!x.forced)||list.find(x=>x.lang===l));return hit?hit.id:'d';};
+    fmt.t=move(fmt.t,audioList(T));fmt.s=move(fmt.s,subList(T));
+  }
+  // what the server is asked for
+  function settings(){
+    const f=formatId();
+    return {f,r:fmt.r,q:fmt.q,a:fmt.a,t:fmt.t,s:fmt.s==='d'||fmt.s==='n'?fmt.s:(f==='mkv-copy'?'s':subMode())+fmt.s};
+  }
+  const formatId=()=>fmt.f!=='orig'?fmt.f:(fmt.t!=='d'||fmt.s!=='d')&&canConvert()?'mkv-copy':'orig';
+  const curFormat=()=>{const f=formatId();return f==='mkv-copy'?S.conv.copy:S.conv.formats.find(x=>x.id===f);};
+  const curSub=()=>subList(tracksOf(targets[ti])).find(x=>x.id===fmt.s);
+  // which ways this subtitle can be shown in this format
+  function modes(){
+    const F=curFormat()||{ext:'mkv'},x=curSub(),image=!!x&&(x.kind==='image'||x.image);
+    return {soft:!image||F.ext==='mkv',burn:image||S.conv.burnText};
+  }
+  // until someone chooses: a track in an MKV (its players show them), always on in MP4 and WebM (browsers don't show tracks)
+  function subMode(){const c=modes(),want=fmt.m||((curFormat()||{}).ext==='mkv'?'s':'b');return want==='b'&&c.burn||!c.soft?'b':'s';}
+  const fmtFor=(k,t)=>k.id+'|'+t.path+'|'+Object.values(settings()).join('.');
   async function signFormat(k,t,prepare){
     const want=fmtFor(k,t);
     try{
-      const r=await api('/api/video/keys/'+k.id+'/convert',{method:'POST',body:{path:t.path,settings:{f:fmt.f,r:fmt.r,q:fmt.q,a:fmt.a},prepare:!!prepare}});
+      const r=await api('/api/video/keys/'+k.id+'/convert',{method:'POST',body:{path:t.path,settings:settings(),prepare:!!prepare}});
       if(fmtFor(k,t)!==want)return;
       fmt.c=r.c;fmt.for=want;fmt.st=r.status||(t.kind==='file'?null:{status:'folder'});
     }catch(e){fmt.c='';fmt.for=want;fmt.st={status:'failed',error:e.message};}
     if(m.el.isConnected)paint();
+  }
+  function trackBox(t,reEnc){
+    const T=tracksOf(t)||{loading:true},file=t.kind==='file',all=!reEnc||!!(curFormat()||{}).allTracks;
+    if(T.loading)return '<div class="vl-hint" id="vlTracks">Reading the audio tracks and subtitles…</div>';
+    if(T.error)return '<div class="vl-hint" id="vlTracks">The audio tracks and subtitles couldn’t be read. '+esc(T.error)+'</div>';
+    const op=(x,cur)=>'<option value="'+esc(x.id)+'"'+(x.id===cur?' selected':'')+'>'+esc(x.label)+'</option>';
+    const grp=(l,list,cur)=>list.length?'<optgroup label="'+esc(l)+'">'+list.map(x=>op(x,cur)).join('')+'</optgroup>':'';
+    let au,su;
+    if(file){
+      const def=T.audio.find(x=>x.isDefault);
+      // choosing the only track, or the one that's used anyway, changes nothing
+      const rest=all?(T.audio.length>1?T.audio:[]):T.audio.filter(x=>!x.isDefault);
+      const d0=all?(T.audio.length>1?'All '+T.audio.length+' audio tracks':def?def.label:'As in the file'):def?def.label:'As in the file';
+      au='<option value="d">'+esc(d0)+'</option>'+(all&&rest.length?grp('Only this one',rest,fmt.t):rest.map(x=>op(x,fmt.t)).join(''));
+      const inside=T.subs.filter(x=>!x.file&&!x.added),near=T.subs.filter(x=>x.file),added=T.subs.filter(x=>x.added);
+      su='<option value="d">'+(all&&inside.length?(inside.length>1?'All '+inside.length+' in the video':'As in the video')+' ('+esc(inside.slice(0,3).map(x=>x.label.split(' · ')[0]).filter((v,i,a)=>a.indexOf(v)===i).join(', '))+(inside.length>3?'…':'')+')':'None')+'</option>'+(all&&inside.length?op({id:'n',label:'None'},fmt.s):'')
+        +grp('In the video',inside,fmt.s)+grp('Files next to the video',near.map(x=>({id:x.id,label:x.label+(near.length>1&&x.detail?' · '+x.detail:'')})),fmt.s)+grp('Added in MEDIARR',added.map(x=>({id:x.id,label:x.label+(x.detail?' · '+x.detail:'')})),fmt.s);
+    }else{
+      const L=x=>({id:x.id,label:x.label});
+      au='<option value="d">'+(all?'As in each file':'Each file’s usual track')+'</option>'+grp('In these videos',T.audio.map(L),fmt.t)+grp(T.audio.length?'Other languages':'Languages',T.moreAudio.map(L),fmt.t);
+      su='<option value="d">'+(all?'As in each file':'None')+'</option>'+(all?op({id:'n',label:'None'},fmt.s):'')+grp('In these videos',T.subs.map(L),fmt.s)+grp(T.subs.length?'Other languages':'Languages',T.moreSubs.map(L),fmt.s);
+    }
+    const on=fmt.s!=='d'&&fmt.s!=='n',md=on?modes():null,cur=on?(settings().s[0]):'';
+    const softL='Viewer can turn them on or off',burnL='Always on, part of the picture';
+    const x=on?curSub():null,image=!!x&&(x.kind==='image'||x.image),F=curFormat()||{};
+    const hint=!on?'':cur==='b'?'Drawn onto the picture, so they show in every player and browser, but can’t be turned off. The whole video is converted for this.'+(image&&!md.soft?' These subtitles are pictures, so only an MKV can carry them as a track.':'')
+      :F.ext==='mkv'?'Inside the file as a track. Shown by VLC, Kodi, Infuse and Plex; browsers usually don’t.':'Inside the file as a track. VLC, Infuse and Apple devices show it; most browsers don’t. Pick “'+burnL+'” to be sure.';
+    const many=!file&&(fmt.t!=='d'||on)?'Used in every video that has '+(on&&fmt.t!=='d'?'them':on?'these subtitles':'this language')+'. Others keep '+(on&&fmt.t!=='d'?'their usual audio, without subtitles.':on?'playing without subtitles.':'their usual audio.')+' ':'';
+    return '<div class="vl-tracks" id="vlTracks"><div class="vl-row"><div class="vl-f"><label for="vlTrack">Audio track</label><select class="vl-sel" id="vlTrack">'+au+'</select></div>'
+      +'<div class="vl-f"><label for="vlSubs">Subtitles</label><select class="vl-sel" id="vlSubs">'+su+'</select></div></div>'
+      +(on?'<div class="vl-f"><label for="vlSubMode">Show the subtitles</label><select class="vl-sel" id="vlSubMode">'+(md.soft||!md.burn?'<option value="s"'+(cur==='s'?' selected':'')+'>'+softL+'</option>':'')+(md.burn?'<option value="b"'+(cur==='b'?' selected':'')+'>'+burnL+(F.ext&&!reEnc?' (converts the video)':'')+'</option>':'')+'</select></div>':'')
+      +(hint||many?'<div class="vl-hint">'+many+hint+'</div>':T.read===false?'<div class="vl-hint">The tracks inside this video couldn’t be read.</div>':'')+'</div>';
   }
   function watch(k,t){
     clearTimeout(poll);
@@ -298,23 +368,27 @@ function share(opts){
     }else{
       const CO=await convOptions();
       if(!m.el.isConnected)return;
-      const convOn=CO.enabled&&CO.formats.length,isConv=convOn&&fmt.f!=='orig'&&CO.formats.some(x=>x.id===fmt.f);
-      if(!isConv)fmt.f='orig';
-      const want=isConv?fmtFor(k,t):'';
-      if(isConv&&fmt.for!==want){fmt.c='';fmt.st=null;signFormat(k,t,false);}
+      const convOn=CO.enabled&&CO.formats.length,reEnc=convOn&&fmt.f!=='orig'&&CO.formats.some(x=>x.id===fmt.f);
+      if(!reEnc)fmt.f='orig';
+      if(convOn)loadTracks(t);
+      const isConv=convOn&&settings().f!=='orig';
+      const want=isConv?fmtFor(k,t):'',reading=isConv&&(fmt.t!=='d'||fmt.s!=='d')&&!!(tracksOf(t)||{}).loading;
+      if(reading){fmt.c='';fmt.st=null;fmt.for='';}
+      if(isConv&&!reading&&fmt.for!==want){fmt.c='';fmt.st=null;signFormat(k,t,false);}
       const pending=isConv&&!fmt.c;
       const url=pending?'':linkUrl(k.key,t,{c:isConv?fmt.c:'',dl:fmt.dl});
       const wider=k.scope!==t.path;
       const sel2=(id,lab,list,cur)=>'<div class="vl-f"><label for="'+id+'">'+lab+'</label><select class="vl-sel" id="'+id+'">'+list.map(o=>'<option value="'+esc(o.id)+'"'+(String(o.id)===String(cur)?' selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select></div>';
-      const F=isConv?CO.formats.find(x=>x.id===fmt.f):null;
-      h+=(convOn?'<div class="vl-f"><label for="vlFormat">Format</label><select class="vl-sel" id="vlFormat"><option value="orig"'+(!isConv?' selected':'')+'>Original file, as it is</option><optgroup label="Convert to">'+CO.formats.map(x=>'<option value="'+x.id+'"'+(x.id===fmt.f?' selected':'')+'>'+esc(x.label)+'</option>').join('')+'</optgroup></select><div class="vl-hint">'+(F?esc(F.hint)+(CO.hdrToSdr?'. HDR videos are turned into normal colours (SDR).':'.'):'Fastest. Plays in players that support the file’s format.')+'</div></div>':'')
-        +(isConv?'<div class="vl-row three">'+sel2('vlRes','Resolution',CO.res,fmt.r)+sel2('vlQ','Quality',CO.quality,fmt.q)+sel2('vlAud','Audio',CO.audio,fmt.a)+'</div>':'')
+      const F=isConv?curFormat():null;
+      h+=(convOn?'<div class="vl-f"><label for="vlFormat">Format</label><select class="vl-sel" id="vlFormat"><option value="orig"'+(!reEnc?' selected':'')+'>Original file'+(isConv&&!reEnc?', with your tracks':', as it is')+'</option><optgroup label="Convert to">'+CO.formats.map(x=>'<option value="'+x.id+'"'+(x.id===fmt.f?' selected':'')+'>'+esc(x.label)+'</option>').join('')+'</optgroup></select><div class="vl-hint">'+(F?esc(F.hint)+(CO.hdrToSdr&&reEnc?'. HDR videos are turned into normal colours (SDR).':'.'):'Fastest. Plays in players that support the file’s format.')+'</div></div>':'')
+        +(reEnc?'<div class="vl-row three">'+sel2('vlRes','Resolution',CO.res,fmt.r)+sel2('vlQ','Quality',CO.quality,fmt.q)+sel2('vlAud','Sound',CO.audio,fmt.a)+'</div>':'')
+        +(convOn?trackBox(t,reEnc):'')
         +'<div class="vl-f"><label for="vlUrl">'+(t.kind==='file'?'Link to this '+word:'Playlist (M3U) with every episode and video')+(isConv?' · '+esc(F.label):'')+'</label><div class="vl-url"><input class="vl-inp" id="vlUrl" readonly value="'+esc(url)+'"'+(pending?' placeholder="Making the link…"':'')+'><button class="vl-btn pri" type="button" id="vlCopy"'+(pending?' disabled':'')+'>'+I.copy+'Copy</button><a class="vl-btn" id="vlOpen" href="'+esc(url||'#')+'" target="_blank" rel="noopener noreferrer"'+(pending?' aria-disabled="true" style="pointer-events:none;opacity:.5"':'')+'>'+I.open+'Open</a></div></div>'
         +(isConv?'<div id="vlConv">'+convStatus(fmt.st||{status:'not-started'},t)+'</div>':'')
         +(t.kind==='file'?'<div class="vl-opts" role="group" aria-label="Link options"><label class="vl-chip box'+(fmt.dl?' on':'')+'"><input type="checkbox" id="vlDl"'+(fmt.dl?' checked':'')+'><i></i>Download instead of play</label></div>':'')
         +(!k.scope&&t.path?'<div class="vl-note warn">'+I.warn+'<div>This key opens <b>everything you can browse</b>, not just this '+word+'. To share with someone else, pick <b>New key just for this '+word+'</b>.</div></div>'
           :'<div class="vl-note">'+I.shield+'<div>Anyone with this link can '+(t.kind==='file'?'watch this '+word:'play every video in this '+word)+' without signing in '+(k.expires?'until <b>'+esc(new Date(k.expires).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}))+'</b> ('+esc(relTime(k.expires))+')':'until you revoke the key')+'.'+(wider&&k.scope?' The key covers all of “'+esc(baseName(k.scope))+'”.':'')+'</div></div>')
-        +'<div class="vl-foot"><button class="vl-a" type="button" data-manage>'+I.key+'Manage link keys</button><span class="vl-apps">'+(t.kind==='file'?'Plays in a browser, VLC, Infuse, Kodi, MX Player and smart TVs':'Open in VLC, Infuse, Kodi, MPV or MX Player')+'</span></div>';
+        +'<div class="vl-foot"><button class="vl-a" type="button" data-manage>'+I.key+'Manage link keys</button><span class="vl-apps">'+(isConv&&!reEnc?'Open in VLC, Infuse, Kodi or MX Player':t.kind==='file'?'Plays in a browser, VLC, Infuse, Kodi, MX Player and smart TVs':'Open in VLC, Infuse, Kodi, MPV or MX Player')+'</span></div>';
       m.body.innerHTML=h;
       const inp=m.body.querySelector('#vlUrl');inp.onclick=()=>inp.select();
       const cb=m.body.querySelector('#vlCopy');
@@ -322,13 +396,24 @@ function share(opts){
       const prep=()=>{if(isConv&&fmt.c&&t.kind==='file'&&(!fmt.st||fmt.st.status==='not-started'))signFormat(k,t,true).then(()=>watch(k,t));};
       cb.onclick=async()=>{if(!inp.value)return;const okc=await copyText(inp.value,inp);prep();if(okc){cb.classList.add('ok');cb.innerHTML=I.check+'Copied';setTimeout(()=>{if(cb.isConnected){cb.classList.remove('ok');cb.innerHTML=I.copy+'Copy';}},1800);}else toast('Select the link and copy it');};
       const ob=m.body.querySelector('#vlOpen');if(ob)ob.addEventListener('click',prep);
-      const set=(k2,v)=>{fmt[k2]=v;rememberFormat({f:fmt.f,r:fmt.r,q:fmt.q,a:fmt.a});paint();};
-      const fs=m.body.querySelector('#vlFormat');if(fs)fs.onchange=()=>set('f',fs.value);
-      [['#vlRes','r'],['#vlQ','q'],['#vlAud','a']].forEach(([id,k2])=>{const el=m.body.querySelector(id);if(el)el.onchange=()=>set(k2,el.value);});
+      const set=(k2,v)=>{fmt[k2]=v;rememberFormat({f:fmt.f,r:fmt.r,q:fmt.q,a:fmt.a,m:fmt.m});paint();};
+      const pick=(id,fn)=>{const el=m.body.querySelector(id);if(el)el.onchange=()=>{fn(el.value);paint().then(()=>{const again=m.body.querySelector(id);if(again)again.focus({preventScroll:true});});};};
+      bindTracks=()=>{
+        pick('#vlTrack',v=>{fmt.t=v;});
+        pick('#vlSubs',v=>{fmt.s=v;const x=curSub();fmt.sx=v;fmt.sl=x?x.lang:'';});
+        pick('#vlSubMode',v=>{
+          // drawing on the picture means converting it: same size, high quality
+          if(v==='b'&&fmt.f==='orig'){fmt.f=CO.formats[0].id;fmt.r='src';fmt.q='h';toast('Always-on subtitles are drawn onto the picture, so the format is now '+CO.formats[0].label+', same size, high quality',true);}
+          fmt.m=v;rememberFormat({f:fmt.f,r:fmt.r,q:fmt.q,a:fmt.a,m:fmt.m});
+        });
+        const fs=m.body.querySelector('#vlFormat');if(fs)fs.onchange=()=>set('f',fs.value);
+        [['#vlRes','r'],['#vlQ','q'],['#vlAud','a']].forEach(([id,k2])=>{const el=m.body.querySelector(id);if(el)el.onchange=()=>set(k2,el.value);});
+      };
+      bindTracks();
       watch(k,t);
       const dl=m.body.querySelector('#vlDl');if(dl)dl.onchange=()=>{fmt.dl=dl.checked;paint();};
     }
-    const what=m.body.querySelector('#vlWhat');if(what)what.onchange=()=>{ti=Number(what.value)||0;sel='';const sub=m.el.querySelector('.vl-ht p');if(sub){sub.textContent=targets[ti].label;sub.title=targets[ti].label;}paint();};
+    const what=m.body.querySelector('#vlWhat');if(what)what.onchange=()=>{ti=Number(what.value)||0;sel='';keepTracks(targets[ti]);const sub=m.el.querySelector('.vl-ht p');if(sub){sub.textContent=targets[ti].label;sub.title=targets[ti].label;}paint();};
     m.body.querySelector('#vlKey').onchange=e=>{sel=e.target.value;paint();};
     m.body.querySelector('[data-manage]').onclick=()=>{manage();};
     const cr=m.body.querySelector('#vlCreate');

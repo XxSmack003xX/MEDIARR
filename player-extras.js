@@ -368,6 +368,18 @@ function createPlayerExtras (d) {
     if (vtt) { vttCache.set(key, { at: Date.now(), vtt }); if (vttCache.size > 40) vttCache.delete(vttCache.keys().next().value); }
     return vtt;
   }
+  // the subtitle itself, as text, with its own format (for direct links, which keep .ass styling)
+  async function subFile (rel, id) {
+    id = String(id || '');
+    if (id.startsWith('f:')) {
+      const side = (await sidecars(rel)).find(s => s.id === id); if (!side) return null;
+      const name = Buffer.from(id.slice(2), 'base64url').toString('utf8');
+      const text = decodeText(await readSourceFile(d.safeSegments(rel).slice(0, -1).concat(name).join('/'), 8 * 1024 * 1024));
+      return { text, ext: /^\s*\[script info\]/i.test(text) ? 'ass' : /^\s*WEBVTT/.test(text) ? 'vtt' : extOf(name) };
+    }
+    const text = await subText(rel, id);
+    return text ? { text, ext: 'vtt' } : null;
+  }
   async function subsFor (rel) {
     const saved = (await savedSubs(rel)).map(s => ({ id: 's:' + s.id, label: langName(s.lang) || stem(s.name || '') || 'Subtitles', lang: s.lang || '', source: s.source || 'upload', detail: s.release || s.name || '', by: s.by || '' }));
     let files = []; try { files = await sidecars(rel); } catch (_) {}
@@ -677,7 +689,7 @@ function createPlayerExtras (d) {
 
   // which room a viewer belongs to, so its members can share one transcode
   const partyOf = id => { const r = rooms.get(String(id || '').toUpperCase()); return r ? { id: r.id, path: r.path } : null; };
-  return { handle, prune, settings: settingsOut, partyOf, _rooms: rooms };
+  return { handle, prune, settings: settingsOut, partyOf, subsFor, subFile, _rooms: rooms };
 }
 
-module.exports = { createPlayerExtras, epInfo, niceLabel, looksEpisodic, toVtt, _internal: { decodeText } };
+module.exports = { createPlayerExtras, epInfo, niceLabel, looksEpisodic, toVtt, LANGS, _internal: { decodeText } };
